@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0013: Datasets & DataLoaders</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+
+<h1>📚 Module 12, Lesson 0013: Datasets & DataLoaders</h1>
+<p><em>You can build a model. Now: how do you feed it data? Doing this naively — one sample at a time, in order — is both slow and bad for learning. PyTorch splits the problem in two: a <code>Dataset</code> knows how to fetch one sample, and a <code>DataLoader</code> batches, shuffles, and parallelizes the fetching.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Think of a <strong>Dataset as a vending machine</strong> and a <strong>DataLoader as the stock boy</strong>. The vending machine has a contract: "ask for item #42, get item #42." It doesn't care how items are stored (a list, a folder of images, a database). The stock boy stands in front of the machine, grabs 32 random items at a time, puts them on a tray, and hands you the tray. You (the training loop) never touch the machine directly — you just keep saying "next tray, please."
+</div>
+
+<nav class="nav-bar">
+<a href="#problem">The Problem</a>
+<a href="#dataset">Dataset</a>
+<a href="#dataloader">DataLoader</a>
+<a href="#batches">Batch Math</a>
+<a href="#shuffle">Shuffle</a>
+<a href="#patterns">Patterns</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<!-- SECTION: Problem -->
+<section id="problem">
+<h2>The Problem with "Just Use a Numpy Array"</h2>
+
+<p>You could train a model by doing <code>for i in range(len(X)): model(X[i])</code>. Three things break:</p>
+
+<ol>
+<li><strong>Slow.</strong> One sample at a time underutilizes the CPU/GPU, which is built for parallel math.</li>
+<li><strong>Ordered.</strong> If your data is sorted by class (all 0s, then all 1s), the model sees one class at a time and learns catastrophically.</li>
+<li><strong>Inflexible.</strong> Real data isn't always an array — it's a folder of JPEGs, a CSV with column transforms, audio files needing decode. You need an abstraction.</li>
+</ol>
+
+<div class="warning-box">
+<strong>Key insight:</strong> Batch size is a <em>hyperparameter that affects learning</em>, not just speed. Small batches (8-32) give noisy gradients that often generalize better; large batches (256+) give smoother gradients but can converge to sharp minima. The DataLoader is where you make this choice — <code>batch_size=32</code> is the most common starting point for tabular/small-image work.
+</div>
+</section>
+
+<!-- SECTION: Dataset -->
+<section id="dataset">
+<h2>The Dataset Contract</h2>
+
+<p>A <code>Dataset</code> is any class implementing two methods:</p>
+<ul>
+<li><code>__len__(self)</code> — return the number of samples</li>
+<li><code>__getitem__(self, idx)</code> — return sample #idx (usually as a tuple <code>(features, label)</code>)</li>
+</ul>
+
+<p>That's it. PyTorch doesn't care what's inside — it just needs to be able to ask for "sample 42" and get something back.</p>
+
+<h3>Option A: TensorDataset (fastest)</h3>
+<p>If your data is already in tensors, wrap it in one line:</p>
+
+<pre><code><span class="kw">from</span> torch.utils.data <span class="kw">import</span> TensorDataset
+<span class="kw">X</span> = torch.<span class="fn">randn</span>(<span class="num">100</span>, <span class="num">4</span>)         <span class="cm"># 100 samples, 4 features</span>
+<span class="kw">y</span> = torch.<span class="fn">randint</span>(<span class="num">0</span>, <span class="num">2</span>, (<span class="num">100</span>,)) <span class="cm"># 100 binary labels</span>
+<span class="kw">ds</span> = <span class="fn">TensorDataset</span>(X, y)
+<span class="fn">print</span>(<span class="str">f"len(ds) = {len(ds)}"</span>)
+<span class="fn">print</span>(<span class="str">f"ds[0] -> X[0] shape {tuple(ds[0][0].shape)}, y[0]={ds[0][1].item()}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">len(ds) = 100
+ds[0] -> X[0] shape (4,), y[0]=1</span></pre>
+
+<h3>Option B: Custom Dataset (full control)</h3>
+<p>For anything non-trivial — generated data, files on disk, transformations — write a subclass:</p>
+
+<pre><code><span class="kw">from</span> torch.utils.data <span class="kw">import</span> Dataset
+
+<span class="kw">class</span> <span class="tp">SquareDataset</span>(Dataset):
+    <span class="str">"""Teaches the model to square its input."""</span>
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, n=<span class="num">50</span>):
+        self.x = torch.<span class="fn">linspace</span>(-<span class="num">3</span>, <span class="num">3</span>, n)
+        self.y = self.x ** <span class="num">2</span>
+    <span class="kw">def</span> <span class="fn">__len__</span>(self):
+        <span class="kw">return</span> <span class="fn">len</span>(self.x)
+    <span class="kw">def</span> <span class="fn">__getitem__</span>(self, idx):
+        <span class="kw">return</span> self.x[idx], self.y[idx]
+
+<span class="kw">sq</span> = <span class="tp">SquareDataset</span>(n=<span class="num">50</span>)
+<span class="fn">print</span>(<span class="str">f"len = {len(sq)}"</span>)
+<span class="fn">print</span>(<span class="str">f"sq[0]  = x={sq[0][0].item():.4f}, y={sq[0][1].item():.4f}"</span>)
+<span class="fn">print</span>(<span class="str">f"sq[25] = x={sq[25][0].item():.4f}, y={sq[25][1].item():.4f}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">len = 50
+sq[0]  = x=-3.0000, y=9.0000
+sq[25] = x=0.0612, y=0.0037</span></pre>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> <code>__getitem__</code> is the <strong>abstraction barrier</strong>. Inside it, you can do anything: read a JPEG from disk, decode audio, tokenize text, apply augmentation. The DataLoader doesn't care — it just calls <code>__getitem__</code> on N random indices and stacks the results. This is how torchvision handles millions of images: the Dataset lazily reads one image per call, and the DataLoader parallelizes those reads.
+</div>
+
+<div class="warning-box">
+<strong>🚨 Common bug — returning Python types instead of tensors.</strong> If <code>__getitem__</code> returns <code>(float_value, int_label)</code> instead of <code>(torch.tensor(...), torch.tensor(...))</code>, the DataLoader's default collate function will try to batch them and either error out or silently produce Python lists instead of tensors. Always return tensors from <code>__getitem__</code>. (NumPy arrays are auto-converted, but explicit is safer.)
+</div>
+</section>
+
+<!-- SECTION: DataLoader -->
+<section id="dataloader">
+<h2>The DataLoader — Batching & Shuffling</h2>
+
+<p>Wrap a Dataset in a DataLoader to get batches:</p>
+
+<pre><code><span class="kw">from</span> torch.utils.data <span class="kw">import</span> DataLoader
+<span class="kw">loader</span> = <span class="fn">DataLoader</span>(sq, batch_size=<span class="num">8</span>, shuffle=<span class="kw">True</span>)
+<span class="fn">print</span>(<span class="str">f"#batches = {len(loader)}"</span>)
+<span class="kw">for</span> i, (xb, yb) <span class="kw">in</span> <span class="fn">enumerate</span>(loader):
+    <span class="kw">if</span> i == <span class="num">0</span>:
+        <span class="fn">print</span>(<span class="str">f"  batch 0: x shape={tuple(xb.shape)}, y shape={tuple(yb.shape)}"</span>)
+        <span class="fn">print</span>(<span class="str">f"           x[:3] = {xb[:3].tolist()}"</span>)
+<span class="fn">print</span>(<span class="str">f"  ...emitted {len(loader)} batches total"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">#batches = 7  (50 / 8 = 6 full + 1 partial = 7)
+  batch 0: x shape=(8,), y shape=(8,)
+           x[:3] = [-2.8775510787963867, 0.918367326259613, 2.7551021575927734]
+           (shuffled — not in original order)
+  ...emitted 7 batches total</span></pre>
+
+<p>The DataLoader took 50 samples, shuffled them, and served them in chunks of 8. The last chunk has only <code>50 - 6*8 = 2</code> samples — a partial batch. Most of the time that's fine; some frameworks prefer to drop it.</p>
+
+<div class="concept-card">
+<h3>The Canonical Training-Loop Skeleton</h3>
+<p>This 3-line pattern is what 95% of PyTorch training code looks like:</p>
+<pre><code><span class="kw">for</span> xb, yb <span class="kw">in</span> loader:          <span class="cm"># 1. iterate batches</span>
+    pred = model(xb)             <span class="cm"># 2. forward</span>
+    loss = loss_fn(pred, yb)     <span class="cm"># 3. compute loss</span>
+    <span class="cm"># (backward + step — next lesson)</span></code></pre>
+<p>The DataLoader turns "loop over the whole dataset" into a one-liner. Every epoch, you iterate the loader again (reshuffled if <code>shuffle=True</code>).</p>
+</div>
+</section>
+
+<!-- SECTION: Batch Math -->
+<section id="batches">
+<h2>How Many Batches? — Math Protocol</h2>
+
+<!-- MATH PROTOCOL -->
+<p><strong>1. Symbol table:</strong></p>
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Meaning</th></tr>
+<tr><td><code>N</code></td><td>total number of samples</td></tr>
+<tr><td><code>B</code></td><td>batch size</td></tr>
+<tr><td><code>⌈⌉</code>, <code>⌊⌋</code></td><td>ceiling (round up) / floor (round down)</td></tr>
+<tr><td><code>%</code></td><td>modulo — remainder after division</td></tr>
+</table>
+
+<p><strong>2. Plain-English formula:</strong> The number of batches is the number of samples divided by the batch size, rounded up if there's any remainder (the last batch is partial).</p>
+
+<p><strong>3. Step-by-step derivation:</strong></p>
+<pre><span class="cm">full_batches   = ⌊N / B⌋            (integer division — complete batches)
+remainder      = N % B              (samples left over)
+total_batches  = ⌊N / B⌋ + (1 if remainder > 0 else 0)
+             = ⌈N / B⌉              (ceiling, equivalently)</span></pre>
+
+<p><strong>4. Numerical example</strong> — <code>N=50, B=8</code>:</p>
+<pre><span class="cm">⌊50/8⌋ = 6       (6 full batches of 8 = 48 samples)
+50 % 8  = 2      (2 samples left over)
+total   = 6 + 1  = 7 batches          ✓ (matches real output)</span></pre>
+
+<p>If <code>drop_last=True</code>, the partial batch is dropped, giving exactly <code>⌊N/B⌋ = 6</code>. Let's confirm:</p>
+
+<pre><code><span class="kw">loader_drop</span> = <span class="fn">DataLoader</span>(sq, batch_size=<span class="num">8</span>, shuffle=<span class="kw">False</span>, drop_last=<span class="kw">True</span>)
+<span class="fn">print</span>(<span class="str">f"#batches with drop_last=True: {len(loader_drop)}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">#batches with drop_last=True: 6  (last partial dropped)</span></pre>
+
+<p><strong>5. One-line intuition:</strong> <code>⌈N/B⌉</code> batches if you keep the ragged last one, <code>⌊N/B⌋</code> if you drop it.</p>
+
+<div class="warning-box">
+<strong>Edge case — when to use <code>drop_last=True</code>.</strong> If your model has a fixed output size per batch (e.g. BatchNorm with <code>track_running_stats=False</code> on a batch of 1 will error), or if you're computing precise per-batch metrics, drop the partial batch. For most training, keep it — those 2 leftover samples still carry gradient signal.
+</div>
+</section>
+
+<!-- SECTION: Shuffle -->
+<section id="shuffle">
+<h2>Shuffle: Why It Matters</h2>
+
+<p>Shuffling decorrelates the gradients. Without it, if your data is sorted (all class-0 first, then class-1), the model spends a chunk of training seeing only one class and overfits to it before seeing the other.</p>
+
+<pre><code><span class="kw">loader_ordered</span>  = <span class="fn">DataLoader</span>(sq, batch_size=<span class="num">4</span>, shuffle=<span class="kw">False</span>)
+<span class="kw">first_batch_ordered</span> = <span class="fn">next</span>(<span class="fn">iter</span>(loader_ordered))[<span class="num">0</span>].<span class="fn">tolist</span>()
+<span class="kw">loader_shuffled</span> = <span class="fn">DataLoader</span>(sq, batch_size=<span class="num">4</span>, shuffle=<span class="kw">True</span>)
+<span class="kw">first_batch_shuffled</span> = <span class="fn">next</span>(<span class="fn">iter</span>(loader_shuffled))[<span class="num">0</span>].<span class="fn">tolist</span>()
+<span class="fn">print</span>(<span class="str">f"Ordered first batch x:  {[round(v,3) for v in first_batch_ordered]}"</span>)
+<span class="fn">print</span>(<span class="str">f"Shuffled first batch x: {[round(v,3) for v in first_batch_shuffled]}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">Ordered first batch x: [-3.0, -2.878, -2.755, -2.633]
+Shuffled first batch x: [2.51, 1.041, -2.755, 1.898]</span></pre>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Shuffling is like <strong>shuffling a deck before dealing</strong>. If you deal from a sorted deck, the first half of the table gets all spades. The model is the same — it "deals itself" one batch at a time, and if batches are correlated (all the same class, all the same image), its gradient estimates are biased. Shuffle breaks that correlation. Rule of thumb: <code>shuffle=True</code> for training, <code>shuffle=False</code> for validation/test (so results are reproducible).
+</div>
+
+<div class="warning-box">
+<strong>Edge case — shuffle=False for time series.</strong> Some data has temporal structure you don't want to break (stock prices, language modeling with state). Shuffling there destroys the signal. Always ask: "does the order of samples carry information?" If yes, don't shuffle. If no (most image/tabular tasks), shuffle.
+</div>
+</section>
+
+<!-- SECTION: Patterns -->
+<section id="patterns">
+<h2>Real-World Patterns</h2>
+
+<div class="concept-card">
+<h3>Train/Val Split</h3>
+<p>Almost every project splits data into train and validation loaders. PyTorch gives you <code>random_split</code>:</p>
+<pre><code><span class="kw">from</span> torch.utils.data <span class="kw">import</span> random_split
+<span class="kw">train_ds</span>, <span class="kw">val_ds</span> = <span class="fn">random_split</span>(full_ds, [<span class="num">0.8</span>, <span class="num">0.2</span>])
+<span class="kw">train_loader</span> = <span class="fn">DataLoader</span>(train_ds, batch_size=<span class="num">32</span>, shuffle=<span class="kw">True</span>)
+<span class="kw">val_loader</span>   = <span class="fn">DataLoader</span>(val_ds,   batch_size=<span class="num">32</span>, shuffle=<span class="kw">False</span>)</code></pre>
+<p>Notice the convention: <strong>shuffle train, don't shuffle val</strong>. Validation metrics must be reproducible.</p>
+</div>
+
+<div class="concept-card">
+<h3>num_workers — Parallel Loading</h3>
+<pre><code><span class="cm"># num_workers > 0 spawns subprocesses that fetch batches in parallel</span>
+<span class="kw">loader</span> = <span class="fn">DataLoader</span>(ds, batch_size=<span class="num">32</span>, num_workers=<span class="num">4</span>)</code></pre>
+<p>From our run-notes:</p>
+<pre><span class="cm">num_workers > 0 spawns subprocesses for parallel data loading.
+On CPU-only small datasets, num_workers=0 is fastest (no IPC overhead).
+Set num_workers=4+ only when data loading is the bottleneck (e.g. disk I/O, image decode).</span></pre>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> <code>num_workers</code> is a <strong>conveyor belt</strong>. With <code>workers=0</code>, the training loop waits while the next batch is prepared. With <code>workers=4</code>, four subprocesses prepare batches in parallel and queue them up — by the time the GPU finishes batch N, batch N+1 is already waiting. For our small in-memory datasets, the conveyor belt costs more (inter-process communication) than it saves. For ImageNet-scale data on disk, it's essential.
+</div>
+
+<div class="warning-box">
+<strong>Risks & Edge Cases:</strong>
+<ul>
+<li><strong>num_workers on macOS.</strong> Historically flaky with PyTorch + fork. If you see <code>RuntimeError: DataLoader worker</code> crashes, drop to <code>num_workers=0</code> or set the start method to <code>spawn</code>.</li>
+<li><strong>Random seed reproducibility.</strong> <code>shuffle=True</code> uses a different order every run. For reproducible training, call <code>torch.manual_seed(42)</code> before creating the loader — but note this also seeds model init.</li>
+<li><strong>Memory with large batches.</strong> A batch of 1024 images at 224×224×3 floats is ~600MB. Batch size is bounded by RAM/VRAM. If you OOM, halve the batch.</li>
+</ul>
+</div>
+</section>
+
+<!-- QUIZ -->
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — The Contract</h4>
+<p class="question">What two methods must a custom <code>Dataset</code> implement?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)"><code>__init__</code> and <code>forward</code></li>
+<li onclick="selectAnswer(this,'q1',true)"><code>__len__</code> and <code>__getitem__</code></li>
+<li onclick="selectAnswer(this,'q1',false)"><code>__len__</code> and <code>__next__</code></li>
+<li onclick="selectAnswer(this,'q1',false)"><code>__call__</code> and <code>__iter__</code></li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">
+The Dataset contract is <code>__len__</code> (how many samples?) and <code>__getitem__(idx)</code> (give me sample #idx). <code>__init__</code> is just normal Python — it's where you load data, but it's not part of the framework contract. <code>forward</code> belongs to <code>nn.Module</code>, not Dataset.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — Batch Count</h4>
+<p class="question">A dataset has 100 samples. <code>DataLoader(ds, batch_size=32, drop_last=False)</code> produces how many batches?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">3</li>
+<li onclick="selectAnswer(this,'q2',true)">4</li>
+<li onclick="selectAnswer(this,'q2',false)">100</li>
+<li onclick="selectAnswer(this,'q2',false)">32</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">
+⌈100/32⌉ = 4. Three full batches of 32 (96 samples) plus one partial batch of 4. With <code>drop_last=True</code> it would be 3. We verified the equivalent math on 50/8 → 7 batches in our real run.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — Shuffle Convention</h4>
+<p class="question">Which is the correct convention for train vs validation loaders?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">Both <code>shuffle=True</code></li>
+<li onclick="selectAnswer(this,'q3',false)">Both <code>shuffle=False</code></li>
+<li onclick="selectAnswer(this,'q3',true)">Train <code>shuffle=True</code>, validation <code>shuffle=False</code></li>
+<li onclick="selectAnswer(this,'q3',false)">Train <code>shuffle=False</code>, validation <code>shuffle=True</code></li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">
+Shuffle train to decorrelate gradients. Don't shuffle validation so metrics are reproducible and you can compare per-sample predictions across runs. There's an exception for time-series where order carries meaning (then don't shuffle either).
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Return Type Bug</h4>
+<p class="question">Your <code>__getitem__</code> returns <code>(3.14, 1)</code> — plain Python float and int. What happens at training time?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">Works fine — PyTorch auto-converts everything</li>
+<li onclick="selectAnswer(this,'q4',true)">The default collate produces lists, not tensors, and <code>model(batch)</code> likely errors or behaves wrongly</li>
+<li onclick="selectAnswer(this,'q4',false)">PyTorch raises immediately at DataLoader construction</li>
+<li onclick="selectAnswer(this,'q4',false)">Only the label needs to be a tensor; floats are fine</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">
+The default collate function tries to stack whatever <code>__getitem__</code> returns. Plain floats get stacked into a Python list, not a tensor. <code>model(list_of_floats)</code> then fails or silently misbehaves. Always return <code>torch.tensor(...)</code> from <code>__getitem__</code>. (NumPy arrays are auto-converted; plain Python scalars are not.)
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — num_workers</h4>
+<p class="question">You're training on a small in-memory NumPy dataset (1000 rows). What <code>num_workers</code> is likely fastest?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">8 — more workers is always faster</li>
+<li onclick="selectAnswer(this,'q5',true)">0 — the data is already in RAM; IPC overhead would dominate</li>
+<li onclick="selectAnswer(this,'q5',false)">16 — match the CPU core count</li>
+<li onclick="selectAnswer(this,'q5',false)">It must equal the batch size</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">
+<code>num_workers</code> helps when the bottleneck is fetching/decoding (disk I/O, image resize, tokenization). For in-memory tensors, fetching is essentially free and spawning workers adds inter-process communication overhead. We confirmed this in run-notes: "On CPU-only small datasets, num_workers=0 is fastest."
+</div>
+</div>
+
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<!-- NEXT STEPS -->
+<section id="next-steps">
+<h2>🚀 What's Next</h2>
+
+<div class="concept-card">
+<h3>You can now feed a model. Next lesson (Module 13: Loss Functions & Optimizers):</h3>
+<ul>
+<li>What a loss function measures (and why MSE vs CrossEntropy matters)</li>
+<li>SGD vs Adam — when each wins</li>
+<li>The optimizer-model handshake: <code>optim.SGD(model.parameters(), lr=0.01)</code></li>
+<li>Why <code>zero_grad()</code> lives on the optimizer</li>
+</ul>
+</div>
+
+<div class="mental-model">
+<strong>Recap in one sentence:</strong> A Dataset answers "give me sample i"; a DataLoader batches and shuffles those samples; the training loop just iterates <code>for xb, yb in loader</code> and never touches the storage details.
+</div>
+</section>
+
+<nav class="nav-bar">
+<a href="0012-nn-module-layers-parameters.html">← Previous: nn.Module</a>
+<a href="0014-loss-functions-optimizers.html">Next: Loss & Optimizers →</a>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

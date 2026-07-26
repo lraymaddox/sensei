@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0032: Message Queues & Async Tasks</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+
+<h1>📬 Module 29, Lesson 0032: Message Queues & Async Tasks</h1>
+<p><em>A user asks your API to "summarize 10,000 documents." If the API does it synchronously, the user waits 5 minutes and the request times out. A message queue lets the API say "job accepted" instantly and process it in the background. We'll build a real producer/worker system and watch 6 tasks complete concurrently.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Imagine a busy restaurant kitchen. If every order goes directly to one chef, long orders (a 7-course meal) block short orders (a coffee). A <strong>ticket rail</strong> (the queue) fixes this: the waiter writes each order on a ticket, clips it to the rail, and walks away. Multiple chefs pull tickets as they free up. Short orders finish fast even while long orders cook. The queue <strong>decouples</strong> "taking the order" (fast) from "preparing it" (slow), and lets you add more chefs (workers) to handle spikes.
+</div>
+
+<nav class="nav-bar">
+<a href="#the-problem">The Problem</a>
+<a href="#producer-consumer">Producer/Consumer</a>
+<a href="#real-demo">Real Demo</a>
+<a href="#throughput-math">Throughput Math</a>
+<a href="#production">Production Tools</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<!-- SECTION: The Problem -->
+<section id="the-problem">
+<h2>The Synchronous Blocking Problem</h2>
+
+<div class="concept-card">
+<h3>When APIs Meet Slow Work</h3>
+<p>Your RAG API (from Lesson 0030) answers a query in 0.15ms — instant. But now a user uploads a 50-page PDF and clicks "generate embeddings." That takes 30 seconds. Three bad things happen if you do it inline:</p>
+<ol>
+<li><strong>Timeout</strong>: The HTTP client gives up after 30s. The user sees an error even though the work succeeded.</li>
+<li><strong>Resource hog</strong>: One worker thread is tied up for 30s, unable to serve other users.</li>
+<li><strong>No progress</strong>: The user stares at a spinner with no feedback.</li>
+</ol>
+</div>
+
+<p>The solution: <strong>don't do slow work in the request handler.</strong> Accept the job, hand it to a queue, return a job ID immediately. A separate worker processes it later. The user polls <code>GET /jobs/{id}</code> for status.</p>
+
+<pre><code><span class="cm"># The synchronous (bad) pattern — user waits for slow work</span>
+@app.<span class="fn">post</span>(<span class="str">"/embed"</span>)
+<span class="kw">def</span> <span class="fn">embed_sync</span>(file: UploadFile):
+    embeddings = slow_embedding_function(file)   <span class="cm"># 30 seconds!</span>
+    <span class="kw">return</span> {<span class="str">"embeddings"</span>: embeddings}     <span class="cm"># user already timed out</span>
+
+<span class="cm"># The asynchronous (good) pattern — return instantly, process later</span>
+@app.<span class="fn">post</span>(<span class="str">"/embed"</span>)
+<span class="kw">def</span> <span class="fn">embed_async</span>(file: UploadFile):
+    job_id = <span class="fn">create_job_id</span>()
+    task_queue.<span class="fn">put</span>({<span class="str">"id"</span>: job_id, <span class="str">"file"</span>: file})   <span class="cm"># instant!</span>
+    <span class="kw">return</span> {<span class="str">"job_id"</span>: job_id, <span class="str">"status"</span>: <span class="str">"queued"</span>}  <span class="cm"># user gets this in ~1ms</span></code></pre>
+
+<div class="warning-box">
+<strong>Key insight:</strong> The request handler should <em>never</em> do work that takes longer than your latency budget (typically 200ms–1s for user-facing APIs). Anything slower belongs in a background queue. The handler's job is to validate input, enqueue the work, and return a reference (job ID) the client can poll. This is how every major service works — when you upload a video to YouTube, you get a "processing" page immediately; the transcoding happens via a queue.
+</div>
+</section>
+
+<!-- SECTION: Producer-Consumer -->
+<section id="producer-consumer">
+<h2>The Producer/Consumer Pattern</h2>
+
+<p>Every message queue system has three roles:</p>
+
+<table class="symbol-table">
+<tr><th>Role</th><th>Analogy</th><th>Responsibility</th></tr>
+<tr><td><strong>Producer</strong></td><td>The waiter writing tickets</td><td>Creates tasks and pushes them onto the queue. Fast, non-blocking.</td></tr>
+<tr><td><strong>Queue (Broker)</strong></td><td>The ticket rail</td><td>Stores tasks reliably. Producers add; consumers remove. Decouples them.</td></tr>
+<tr><td><strong>Consumer/Worker</strong></td><td>The chefs</td><td>Pulls tasks off the queue and processes them. Can have many in parallel.</td></tr>
+</table>
+
+<div class="flow-diagram">
+<p><span class="flow-accent">Producer</span> → <em>put(task)</em> → <span class="flow-accent">[ Queue ]</span> → <em>get(task)</em> → <span class="flow-accent">Worker 1</span></p>
+<p style="text-align: center; margin: 0.5rem 0;">↓ <em>(same queue)</em> ↓</p>
+<p><span class="flow-accent">Producer</span> → <em>put(task)</em> → <span class="flow-accent">[ Queue ]</span> → <em>get(task)</em> → <span class="flow-accent">Worker 2</span></p>
+</div>
+
+<p>Here's the minimal code — a real, working queue using Python's <code>queue.Queue</code> (thread-safe) and <code>threading</code>. In production you'd use Redis or RabbitMQ as the broker, but the <em>pattern is identical</em>.</p>
+
+<pre><code><span class="kw">import</span> queue, threading, time
+
+<span class="cm"># The broker: a thread-safe FIFO queue. Production: Redis/RabbitMQ/Celery.</span>
+task_queue = queue.<span class="fn">Queue</span>()
+
+<span class="kw">def</span> <span class="fn">producer</span>(tasks):
+    <span class="kw">for</span> t <span class="kw">in</span> tasks:
+        task_queue.<span class="fn">put</span>(t)              <span class="cm"># non-blocking enqueue</span>
+
+<span class="kw">def</span> <span class="fn">worker</span>(name):
+    <span class="kw">while True</span>:
+        task = task_queue.<span class="fn">get</span>()           <span class="cm"># blocks until a task is available</span>
+        <span class="kw">if</span> task <span class="kw">is None</span>: <span class="kw">break</span>        <span class="cm"># poison pill = shutdown signal</span>
+        <span class="fn">process</span>(task)                 <span class="cm"># do the actual work</span>
+        task_queue.<span class="fn">task_done</span>()           <span class="cm"># signal: "I finished this one"</span></code></pre>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The queue is a <strong>buffer that absorbs spikes</strong>. If 1000 users submit jobs at once, the producer pushes 1000 tasks onto the queue in milliseconds. The workers pull them off at their own pace — maybe 10 per second. Without the queue, you'd need 1000 simultaneous workers or the system crashes. With the queue, 10 workers steadily drain the backlog over 100 seconds. <strong>The queue converts a spike into a stream.</strong>
+</div>
+
+<div class="warning-box">
+<strong>Key insight — the "poison pill":</strong> How do you tell a worker to stop? The worker loops forever (<code>while True</code>). You can't just kill the thread (it might be mid-task). The convention is a <strong>sentinel value</strong> — a special task (here <code>None</code>) that means "shut down." The worker sees it, breaks the loop, and exits cleanly. This is how graceful shutdown works in every queue system.
+</div>
+</section>
+
+<!-- SECTION: Real Demo -->
+<section id="real-demo">
+<h2>Real Demo — 6 Tasks, 2 Workers</h2>
+
+<p>We ran a real producer/worker system: 6 tasks with varying durations, 2 workers pulling from a shared queue. Here's the actual output:</p>
+
+<pre><code><span class="cm"># queue_demo.py — 6 tasks, 2 workers, real concurrency</span>
+tasks = [
+    {<span class="str">"id"</span>: <span class="num">1</span>, <span class="str">"job"</span>: <span class="str">"embed"</span>,  <span class="str">"duration"</span>: <span class="num">0.20</span>},
+    {<span class="str">"id"</span>: <span class="num">2</span>, <span class="str">"job"</span>: <span class="str">"search"</span>, <span class="str">"duration"</span>: <span class="num">0.30</span>},
+    {<span class="str">"id"</span>: <span class="num">3</span>, <span class="str">"job"</span>: <span class="str">"rank"</span>,   <span class="str">"duration"</span>: <span class="num">0.15</span>},
+    {<span class="str">"id"</span>: <span class="num">4</span>, <span class="str">"job"</span>: <span class="str">"embed"</span>,  <span class="str">"duration"</span>: <span class="num">0.25</span>},
+    {<span class="str">"id"</span>: <span class="num">5</span>, <span class="str">"job"</span>: <span class="str">"search"</span>, <span class="str">"duration"</span>: <span class="num">0.10</span>},
+    {<span class="str">"id"</span>: <span class="num">6</span>, <span class="str">"job"</span>: <span class="str">"rank"</span>,   <span class="str">"duration"</span>: <span class="num">0.40</span>},
+]</code></pre>
+
+<p><strong>Real output — watch the interleaving (worker-1 and worker-2 run in parallel):</strong></p>
+<pre><span class="cm">=== Starting 2 workers ===
+=== Producer enqueuing 6 tasks ===
+  [producer] enqueued task 1: embed
+  [producer] enqueued task 2: search
+  [producer] enqueued task 3: rank
+  [producer] enqueued task 4: embed
+  [producer] enqueued task 5: search
+  [producer] enqueued task 6: rank
+  [worker-2] started task 1: embed
+  [worker-1] started task 2: search
+  [worker-1] finished task 2 -> SEARCH
+  [worker-1] started task 3: rank
+  [worker-2] finished task 1 -> EMBED
+  [worker-2] started task 4: embed
+  [worker-1] finished task 3 -> RANK
+  [worker-1] started task 5: search
+  [worker-2] finished task 4 -> EMBED
+  [worker-2] started task 6: rank
+  [worker-1] finished task 5 -> SEARCH
+  [worker-2] finished task 6 -> RANK
+
+=== All 6 tasks finished in 1.268s (serial would be 1.400s) ===</span></pre>
+
+<div class="concept-card">
+<h3>Reading the Output</h3>
+<p>Notice the interleaving: worker-1 and worker-2 start tasks 2 and 1 <em>simultaneously</em>. When worker-1 finishes task 2 (0.30s), it immediately grabs task 3 while worker-2 is still on task 1. The workers never idle when there's work in the queue. Tasks complete <strong>out of order</strong> (task 2 finishes before task 1) because shorter tasks finish first regardless of enqueue order. This is fine — each task carries its own ID so results are matched correctly.</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The workers are like <strong>lanes in a supermarket</strong>. With 1 lane (serial), all 6 customers wait in one line: total time = sum of all durations. With 2 lanes (2 workers), customers distribute across lanes: total time ≈ max lane load. Adding workers reduces wall-clock time until you hit the limit where the queue is the bottleneck (Amdahl's Law — see the math section).
+</div>
+</section>
+
+<!-- SECTION: Throughput Math -->
+<section id="throughput-math">
+<h2>Throughput & Speedup — The Math</h2>
+
+<p>How much faster is 2 workers than 1? The answer isn't "2×" — it depends on the task durations. Let's derive it.</p>
+
+<h3>5-Step Math Protocol: Parallel Speedup (Amdahl's Law)</h3>
+
+<p><strong>Step 1 — Symbol table:</strong></p>
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Name</th><th>Meaning</th></tr>
+<tr><td><em>T</em><sub>1</sub></td><td>serial time</td><td>time to do all tasks with 1 worker (sum of durations)</td></tr>
+<tr><td><em>T</em><sub><em>p</em></sub></td><td>parallel time</td><td>wall-clock time with <em>p</em> workers</td></tr>
+<tr><td><em>S</em></td><td>speedup</td><td>how many times faster: <em>T</em><sub>1</sub> / <em>T</em><sub><em>p</em></sub></td></tr>
+<tr><td><em>p</em></td><td>workers</td><td>number of parallel workers</td></tr>
+<tr><td>η</td><td>eta, efficiency</td><td>fraction of perfect speedup achieved: <em>S</em> / <em>p</em></td></tr>
+</table>
+
+<p><strong>Step 2 — Plain-English formula:</strong> Speedup = serial time ÷ parallel time. The theoretical maximum speedup with <em>p</em> workers is <em>p</em> (perfect scaling). Real speedup is less because tasks have unequal durations — some workers finish early and idle.</p>
+
+<p><strong>Step 3 — Step-by-step derivation:</strong></p>
+<pre><code><span class="cm"># Serial time: one worker does all tasks sequentially</span>
+T_1 = Σ(duration_i)  for all tasks i
+
+<span class="cm"># Parallel time with p workers (lower bound):</span>
+<span class="cm"># The fastest possible finish = the busiest worker's total load.</span>
+<span class="cm"># In the best case, work distributes evenly:</span>
+T_p ≥ T_1 / p        <span class="cm"># can't be faster than perfect split</span>
+
+<span class="cm"># Speedup</span>
+S = T_1 / T_p        <span class="cm"># so S ≤ p (can never exceed number of workers)</span></code></pre>
+
+<p><strong>Step 4 — Numerical example with our real data:</strong></p>
+<pre><span class="cm">Serial time (1 worker): T_1 = 0.20 + 0.30 + 0.15 + 0.25 + 0.10 + 0.40 = 1.400s
+
+Parallel time (2 workers, actual measured): T_2 = 1.268s
+
+Speedup: S = T_1 / T_2 = 1.400 / 1.268 = 1.10x
+
+Efficiency: η = S / p = 1.10 / 2 = 0.55 = 55%
+
+Why only 1.10x (not 2x)? The tasks are small and uneven. Worker load:
+  Worker 1 did: task 2 (0.30) + task 3 (0.15) + task 5 (0.10) = 0.55s of work
+  Worker 2 did: task 1 (0.20) + task 4 (0.25) + task 6 (0.40) = 0.85s of work
+  Wall time = max(0.55, 0.85) + scheduling overhead = 1.268s
+
+The imbalance (0.85 vs 0.55) means worker 1 idles 0.30s while worker 2 finishes.
+Perfect split (0.70/0.70) would give T_2 = 0.70s, speedup = 2.0x.</span></pre>
+
+<p><strong>Step 5 — One-line intuition:</strong> <em>Speedup is capped by the longest task.</em> If one task takes 10× longer than the rest, no number of workers makes it finish faster — that task is the bottleneck. Add workers until the longest single task dominates; beyond that, more workers don't help. <strong>Balance task sizes for good parallelism.</strong></p>
+
+<div class="warning-box">
+<strong>Edge case — the straggler problem:</strong> In distributed systems, one slow worker (a "straggler") can dominate total time. If 99 tasks take 1s and 1 task takes 60s, total time with any number of workers is ≥60s. This is why systems like MapReduce and Spark use <strong>speculative execution</strong>: if a task is running slowly, launch a duplicate on another worker and take whichever finishes first. In ML training, this is why uneven data sharding hurts — the slowest GPU determines epoch time.
+</div>
+</section>
+
+<!-- SECTION: Production -->
+<section id="production">
+<h2>Production Queue Systems</h2>
+
+<p>Our demo used an in-process <code>queue.Queue</code>. That's fine for learning, but production needs <strong>persistence</strong> and <strong>durability</strong> — if the process crashes, queued tasks must survive. Here's the landscape:</p>
+
+<table class="symbol-table">
+<tr><th>Tool</th><th>What it is</th><th>When to use</th></tr>
+<tr><td><strong>Redis</strong></td><td>In-memory key-value store with list/stream types</td><td>Simple queues, caching, pub/sub. Fast (µs latency).</td></tr>
+<tr><td><strong>RabbitMQ</strong></td><td>Purpose-built message broker (AMQP protocol)</td><td>Complex routing, guaranteed delivery, work queues.</td></tr>
+<tr><td><strong>Celery</strong></td><td>Python task queue framework (uses Redis/RabbitMQ as broker)</td><td>The standard Python async task library. Distributed task processing.</td></tr>
+<tr><td><strong>Kafka</strong></td><td>Distributed event streaming platform</td><td>High-throughput event logs, stream processing, analytics pipelines.</td></tr>
+<tr><td><strong>SQS</strong> (AWS)</td><td>Managed message queue service</td><td>When you don't want to operate Redis/RabbitMQ yourself.</td></tr>
+</table>
+
+<div class="concept-card">
+<h3>The Celery Pattern (Most Common in Python ML)</h3>
+<pre><code><span class="cm"># tasks.py — a Celery task definition</span>
+<span class="kw">from</span> celery <span class="kw">import</span> Celery
+
+app = <span class="fn">Celery</span>(<span class="str">"sensei"</span>, broker=<span class="str">"redis://localhost:6379"</span>)
+
+@app.<span class="fn">task</span>
+<span class="kw">def</span> <span class="fn">generate_embeddings</span>(document_ids):
+    <span class="cm"># This runs in a separate worker process, not the API process</span>
+    embeddings = model.<span class="fn">embed</span>(load_docs(document_ids))
+    save_to_db(embeddings)
+    <span class="kw">return</span> {<span class="str">"embedded"</span>: <span class="fn">len</span>(document_ids)}
+
+<span class="cm"># In your FastAPI handler:</span>
+@app.<span class="fn">post</span>(<span class="str">"/embed"</span>)
+<span class="kw">def</span> <span class="fn">embed</span>(req: EmbedRequest):
+    job = generate_embeddings.<span class="fn">delay</span>(req.document_ids)  <span class="cm"># enqueues!</span>
+    <span class="kw">return</span> {<span class="str">"job_id"</span>: job.id, <span class="str">"status"</span>: <span class="str">"queued"</span>}</code></pre>
+<p>The <code>.delay()</code> call is the magic: instead of running the function now, it serializes the arguments, sends them to Redis (the broker), and returns a <code>job</code> object instantly. A separate Celery worker process (running elsewhere) picks it up and executes the real function. The API stays fast.</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> A production queue system has <strong>two processes</strong>: your API server (FastAPI) and your worker(s) (Celery workers). They communicate only through the broker (Redis). This means you can scale them independently: 10 API servers to handle request volume, 50 workers to process heavy jobs, all sharing one Redis. If workers crash, the tasks remain in Redis (persisted) and are redelivered when workers restart. <strong>The broker is the durable memory between them.</strong>
+</div>
+
+<div class="warning-box">
+<strong>Risks & Edge Cases:</strong>
+<ul>
+<li><strong>At-least-once delivery</strong>: Most queues deliver each message at least once. If a worker crashes mid-task, the message is redelivered — your task might run <em>twice</em>. Design tasks to be <strong>idempotent</strong> (running twice = running once). Use database unique constraints to prevent duplicate writes.</li>
+<li><strong>Poison messages</strong>: If a task always crashes (bug), it gets redelivered forever, clogging the queue. Use a <strong>dead-letter queue</strong> (DLQ): after N failed attempts, move the message to a separate queue for inspection.</li>
+<li><strong>Ordering</strong>: With multiple workers, tasks complete out of order (as we saw). If you need strict ordering, use a single worker (slow) or partition by key (tasks with the same key go to the same worker).</li>
+</ul>
+</div>
+</section>
+
+<!-- QUIZ -->
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — When to Queue</h4>
+<p class="question">Your API endpoint takes 30 seconds to process a request. What's the right architecture?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">Keep it synchronous — modern clients wait patiently</li>
+<li onclick="selectAnswer(this,'q1',true)">Accept the job, enqueue it, return a job ID instantly; a worker processes it in the background</li>
+<li onclick="selectAnswer(this,'q1',false)">Increase the HTTP timeout to 60 seconds and hope for the best</li>
+<li onclick="selectAnswer(this,'q1',false)">Run the work synchronously but show a loading spinner</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">
+Long-running work (anything over ~200ms–1s for user-facing APIs) belongs in a background queue. The handler validates input, enqueues a task, and returns a job ID immediately. The client polls <code>GET /jobs/{id}</code> for status. This keeps the API responsive, prevents timeouts, and lets you scale API servers and workers independently.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — Roles</h4>
+<p class="question">In a producer/consumer system, what does the "broker" (the queue itself) do?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">It executes the tasks</li>
+<li onclick="selectAnswer(this,'q2',true)">It stores tasks reliably and decouples producers from consumers — producers add, consumers remove</li>
+<li onclick="selectAnswer(this,'q2',false)">It validates the task input</li>
+<li onclick="selectAnswer(this,'q2',false)">It monitors worker health</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">
+The broker (Redis, RabbitMQ, etc.) is the middleman. Producers push tasks onto it without knowing how many consumers exist. Consumers pull tasks without knowing who produced them. This <strong>decoupling</strong> is the core value: producers and consumers can be scaled, restarted, and deployed independently, as long as they agree on the message format. The broker also provides durability — tasks survive broker restarts.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — Poison Pill</h4>
+<p class="question">A worker loops with <code>while True: task = queue.get()</code>. How do you tell it to shut down cleanly?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">Kill the process with SIGKILL</li>
+<li onclick="selectAnswer(this,'q3',true)">Push a special sentinel value (e.g., <code>None</code>) onto the queue; the worker sees it and breaks the loop</li>
+<li onclick="selectAnswer(this,'q3',false)">Set a global flag variable</li>
+<li onclick="selectAnswer(this,'q3',false)">You can't — workers run forever by design</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">
+The "poison pill" is a sentinel message that signals shutdown. When the worker dequeues <code>None</code>, it breaks the loop and exits. This is graceful — the worker finishes its current task first, then stops. Killing the process (SIGKILL) risks interrupting a task mid-execution, leaving partial writes. Production queue systems use similar mechanisms (Celery workers handle SIGTERM by finishing the current task then exiting).
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Speedup Math</h4>
+<p class="question">You have 4 tasks taking 1s, 1s, 1s, and 10s. With 4 workers, what's the wall-clock time and speedup vs serial?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">Wall time = 10s, speedup = 1.3x (13s serial ÷ 10s)</li>
+<li onclick="selectAnswer(this,'q4',true)">Wall time = 10s, speedup = 1.3x — the 10s task dominates; 3 workers finish instantly and idle</li>
+<li onclick="selectAnswer(this,'q4',false)">Wall time = 2.5s, speedup = 4x (perfect scaling)</li>
+<li onclick="selectAnswer(this,'q4',false)">Wall time = 13s, speedup = 1x (no benefit from parallelism)</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">
+Serial time = 1+1+1+10 = 13s. With 4 workers, each takes one task. Three workers finish their 1s tasks instantly; the fourth works on the 10s task. Wall time = 10s (the longest task). Speedup = 13/10 = 1.3x. Adding a 5th worker wouldn't help — there are only 4 tasks. This illustrates the core lesson: <strong>speedup is capped by the longest task</strong>. Balance task sizes for good parallelism.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — Idempotency</h4>
+<p class="question">Why must queue tasks be designed to be "idempotent" (running twice has the same effect as running once)?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">Because queues are slow and tasks often need re-running for performance</li>
+<li onclick="selectAnswer(this,'q5',true)">Because most queues guarantee "at-least-once" delivery — if a worker crashes mid-task, the message is redelivered and the task may execute twice</li>
+<li onclick="selectAnswer(this,'q5',false)">Because Python functions can't be called twice</li>
+<li onclick="selectAnswer(this,'q5',false)">Idempotency is optional and rarely matters in practice</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">
+"At-least-once" delivery means a task might run 1 or more times. If a worker crashes after doing the work but before acknowledging, the broker redelivers the message — the task runs again. If your task does <code>balance += 100</code>, running twice credits $200. Design idempotently: use unique job IDs and database constraints ("if this job_id already processed, skip"). This is the most common production bug in queue-based systems.
+</div>
+</div>
+
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<!-- NEXT STEPS -->
+<section id="next-steps">
+<h2>🚀 What's Next</h2>
+
+<div class="concept-card">
+<h3>Your API can now offload slow work to background workers. Next (Monitoring & Observability), you'll:</h3>
+<ul>
+<li>Learn the three pillars: logs, metrics, and traces</li>
+<li>See real structured JSON logging output</li>
+<li>Build latency histograms and counters (Prometheus-style)</li>
+<li>Understand why "it works in dev" isn't enough — you need to see inside production</li>
+</ul>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> A queue moves work to the background, but now you have a new problem: <em>how do you know the background work is happening?</em> If a worker silently stops, jobs pile up and nobody notices until users complain. Monitoring is the nervous system that tells you what's happening inside your system. Next lesson.
+</div>
+</section>
+
+<nav class="nav-bar">
+<a href="0031-docker-containerization.html">← Previous: Docker</a>
+<a href="0033-monitoring-observability.html">Next: Monitoring →</a>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

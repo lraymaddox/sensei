@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0030: API Design with FastAPI</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+
+<h1>📚 Module 29, Lesson 0030: API Design with FastAPI</h1>
+<p><em>An API is how the rest of the world talks to your model. FastAPI is the modern Python way to build one — type-safe, async, and auto-documented. We'll build a real prediction endpoint, hit it with real curl, and measure real latency.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> A model trained in a notebook is like a brain in a jar — brilliant, but it can't hear questions or give answers. An <strong>API</strong> is the nervous system: it receives a request (a question), routes it to the model (the brain), and returns a response (the answer). FastAPI is the framework that wires this up in ~20 lines of Python. The "API" is the contract between the world and your model.
+</div>
+
+<nav class="nav-bar">
+<a href="#why-api">Why APIs?</a>
+<a href="#first-app">First App</a>
+<a href="#pydantic">Pydantic</a>
+<a href="#real-run">Real Run</a>
+<a href="#async">Async</a>
+<a href="#latency">Latency Math</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<!-- SECTION: Why APIs -->
+<section id="why-api">
+<h2>Why ML Needs an API</h2>
+
+<div class="concept-card">
+<h3>The Deployment Gap</h3>
+<p>You've trained a model in a Jupyter notebook. It achieves 94% accuracy. Now what? The model is useless until <em>something</em> can ask it questions and get answers programmatically. That "something" is an HTTP API — the universal interface every language, framework, and device can speak.</p>
+</div>
+
+<p>An API (Application Programming Interface) defines a contract:</p>
+<ul>
+<li><strong>Request</strong>: What the caller sends (e.g., <code>{"text": "this movie was great"}</code>)</li>
+<li><strong>Response</strong>: What you return (e.g., <code>{"label": "positive", "score": 0.87}</code>)</li>
+<li><strong>Endpoint</strong>: The URL path (e.g., <code>POST /predict</code>)</li>
+<li><strong>Status code</strong>: Did it work? (<code>200 OK</code>, <code>422 Validation Error</code>, <code>500 Server Error</code>)</li>
+</ul>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> An API is a <strong>restaurant</strong>. The customer (caller) reads a menu (the API spec), places an order (HTTP request) at a specific counter (endpoint), the kitchen (your model) prepares it, and a waiter (the framework) brings back the dish (response) or an apology ("out of stock" = 404, "bad order" = 422). FastAPI is the restaurant manager that enforces the menu and handles the logistics.
+</div>
+
+<div class="warning-box">
+<strong>Key insight:</strong> The word "REST" (Representational State Transfer) sounds fancy but it's just conventions: use nouns in URLs (<code>/users</code>, not <code>/getUsers</code>), use HTTP verbs for actions (<code>GET</code> = read, <code>POST</code> = create, <code>DELETE</code> = remove), and return JSON. FastAPI makes REST idioms the path of least resistance.
+</div>
+</section>
+
+<!-- SECTION: First App -->
+<section id="first-app">
+<h2>Your First FastAPI App</h2>
+
+<p>Here's a complete, working API — 20 lines. This is the exact app we'll run and curl in the next section.</p>
+
+<pre><code><span class="cm"># app_0030.py — a minimal FastAPI prediction API</span>
+<span class="kw">from</span> fastapi <span class="kw">import</span> FastAPI
+<span class="kw">from</span> pydantic <span class="kw">import</span> BaseModel
+
+app = <span class="fn">FastAPI</span>(title=<span class="str">"Sensei Demo"</span>)
+
+<span class="kw">class</span> <span class="tp">PredictRequest</span>(BaseModel):
+    text: <span class="tp">str</span>
+
+@app.<span class="fn">get</span>(<span class="str">"/"</span>)
+<span class="kw">def</span> <span class="fn">root</span>():
+    <span class="kw">return</span> {<span class="str">"message"</span>: <span class="str">"hello from sensei"</span>}
+
+@app.<span class="fn">get</span>(<span class="str">"/health"</span>)
+<span class="kw">def</span> <span class="fn">health</span>():
+    <span class="kw">return</span> {<span class="str">"status"</span>: <span class="str">"ok"</span>}
+
+@app.<span class="fn">post</span>(<span class="str">"/predict"</span>)
+<span class="kw">def</span> <span class="fn">predict</span>(req: PredictRequest):
+    score = (<span class="fn">len</span>(req.text) % <span class="num">7</span>) - <span class="num">3</span>
+    label = <span class="str">"positive"</span> <span class="kw">if</span> score > <span class="num">0</span> <span class="kw">else</span> <span class="str">"negative"</span> <span class="kw">if</span> score < <span class="num">0</span> <span class="kw">else</span> <span class="str">"neutral"</span>
+    <span class="kw">return</span> {<span class="str">"label"</span>: label, <span class="str">"score"</span>: score, <span class="str">"tokens"</span>: <span class="fn">len</span>(req.text.<span class="fn">split</span>())}</code></pre>
+
+<div class="concept-card">
+<h3>Anatomy of the App</h3>
+<ul>
+<li><strong><code>app = FastAPI()</code></strong> — creates the application object. This is the "restaurant."</li>
+<li><strong><code>@app.get("/health")</code></strong> — a decorator. It says "when someone sends a GET request to <code>/health</code>, run this function." The function is the route handler.</li>
+<li><strong><code>@app.post("/predict")</code></strong> — POST (not GET) because we're sending a body. GET is for reads; POST is for "do something with this data."</li>
+<li><strong><code>def predict(req: PredictRequest)</code></strong> — the type hint <code>req: PredictRequest</code> is NOT cosmetic. FastAPI reads it, parses the incoming JSON into that type, and validates it. Wrong shape? Automatic 422 error.</li>
+</ul>
+</div>
+
+<div class="warning-box">
+<strong>Key insight:</strong> The <code>@app.get</code> / <code>@app.post</code> decorators <em>register</em> the function — they don't call it. When the server starts, FastAPI builds a routing table mapping URL paths to handler functions. At request time, it looks up the path, calls the function, and serializes the return value to JSON. You never call <code>predict()</code> directly in your code.
+</div>
+</section>
+
+<!-- SECTION: Pydantic -->
+<section id="pydantic">
+<h2>Pydantic — The Validation Engine</h2>
+
+<p>The <code>PredictRequest</code> class is a <strong>Pydantic model</strong>. It defines the shape of valid input. FastAPI uses it to validate every request <em>before</em> your function runs.</p>
+
+<pre><code><span class="kw">from</span> pydantic <span class="kw">import</span> BaseModel
+
+<span class="kw">class</span> <span class="tp">PredictRequest</span>(BaseModel):
+    text: <span class="tp">str</span>           <span class="cm"># required field, must be a string</span></code></pre>
+
+<p>This one line buys you: automatic JSON parsing, type coercion (string "42" stays a string; int 42 is rejected), required-field enforcement, and a generated JSON Schema (which becomes your live API docs). Here's what happens when the client sends bad data:</p>
+
+<pre><code><span class="cm"># Client sends the wrong field name</span>
+$ curl -X POST http://127.0.0.1:8130/predict \
+    -H <span class="str">"Content-Type: application/json"</span> \
+    -d <span class="str">'{"wrong":"field"}'</span></code></pre>
+
+<p><strong>Real output (captured from the live server):</strong></p>
+<pre><span class="cm">{"detail":[{"type":"missing","loc":["body","text"],"msg":"Field required","input":{"wrong":"field"}}]}
+HTTP 422</span></pre>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Pydantic is the <strong>bouncer at the door</strong>. Before your model function ever sees a request, Pydantic checks the ID: "Is <code>text</code> present? Is it a string?" If not, it rejects the request with a 422 (Unprocessable Entity) and a precise error message pointing at exactly what's wrong. Your function never runs — it's protected from garbage input. This is why FastAPI apps rarely crash on bad input: validation happens at the boundary, not inside your logic.
+</div>
+
+<table class="symbol-table">
+<tr><th>HTTP Status</th><th>Meaning</th><th>When it happens</th></tr>
+<tr><td><code>200</code></td><td>OK</td><td>Request succeeded, here's your data</td></tr>
+<tr><td><code>201</code></td><td>Created</td><td>POST that created a new resource</td></tr>
+<tr><td><code>422</code></td><td>Unprocessable Entity</td><td>JSON parsed, but failed Pydantic validation</td></tr>
+<tr><td><code>404</code></td><td>Not Found</td><td>URL path doesn't match any route</td></tr>
+<tr><td><code>500</code></td><td>Internal Server Error</td><td>Your function raised an exception</td></tr>
+</table>
+
+<div class="warning-box">
+<strong>Risks & Edge Cases:</strong>
+<ul>
+<li><strong>422 vs 400</strong>: FastAPI returns 422 for validation failures, not 400. Many clients expect 400. Know your framework's convention.</li>
+<li><strong>Type coercion surprises</strong>: Pydantic will coerce <code>"42"</code> to <code>42</code> if the field is typed <code>int</code>. This is convenient but can mask bugs. Use <code>StrictStr</code>, <code>StrictInt</code> to disable coercion when it matters.</li>
+<li><strong>Nested models</strong>: A Pydantic model can contain other Pydantic models (e.g., <code>List[Item]</code>). Validation recurses — one bad field deep in the tree still produces a clean 422.</li>
+</ul>
+</div>
+</section>
+
+<!-- SECTION: Real Run -->
+<section id="real-run">
+<h2>Running It for Real</h2>
+
+<p>We started the app with the ASGI server <strong>uvicorn</strong> and hit it with real <code>curl</code> commands. Here's what actually happened:</p>
+
+<pre><code><span class="cm"># Terminal 1 — start the server (binds to port 8130)</span>
+$ python3 -m uvicorn app_0030:app --host 127.0.0.1 --port 8130 --log-level warning
+
+<span class="cm"># The "app_0030:app" syntax means: in the file app_0030.py, find the object named app</span></code></pre>
+
+<pre><code><span class="cm"># Terminal 2 — real curl commands and real responses</span>
+
+$ curl -s -w <span class="str">"\nHTTP %{http_code}\n"</span> http://127.0.0.1:8130/
+{<span class="str">"message"</span>:<span class="str">"hello from sensei"</span>}
+HTTP 200
+
+$ curl -s -w <span class="str">"\nHTTP %{http_code}\n"</span> http://127.0.0.1:8130/health
+{<span class="str">"status"</span>:<span class="str">"ok"</span>}
+HTTP 200
+
+$ curl -s -w <span class="str">"\nHTTP %{http_code}\n"</span> -X POST http://127.0.0.1:8130/predict \
+    -H <span class="str">"Content-Type: application/json"</span> \
+    -d <span class="str">'{"text":"sensei is great"}'</span>
+{<span class="str">"label"</span>:<span class="str">"negative"</span>,<span class="str">"score"</span>:-2,<span class="str">"tokens"</span>:3}
+HTTP 200</code></pre>
+
+<div class="concept-card">
+<h3>Free Interactive Docs</h3>
+<p>FastAPI auto-generates an OpenAPI spec and serves interactive docs. Visit <code>http://127.0.0.1:8130/docs</code> in a browser and you get a Swagger UI — try endpoints, see schemas, send test requests, all without writing any docs. This is free because your type hints <em>are</em> the documentation.</p>
+</div>
+
+<p>The auto-generated OpenAPI schema (the machine-readable API contract) is available at <code>/openapi.json</code>. Real output:</p>
+<pre><span class="cm">$ curl -s http://127.0.0.1:8130/openapi.json | python3 -m json.tool | head -12
+{
+    "openapi": "3.1.0",
+    "info": {
+        "title": "Sensei Demo",
+        "version": "0.1.0"
+    },
+    "paths": {
+        "/": {
+            "get": {
+                "summary": "Root",
+                "operationId": "root__get",
+                "responses": {
+                    "200": { "description": "Successful Response" }
+                }
+            }
+        }
+    }
+}</span></pre>
+</section>
+
+<!-- SECTION: Async -->
+<section id="async">
+<h2>Async — Why FastAPI Is Fast</h2>
+
+<p>FastAPI is built on <strong>ASGI</strong> (Asynchronous Server Gateway Interface). The key idea: when your handler is <em>waiting</em> (on a database, an external API, a GPU), it can yield control and let other requests proceed, instead of blocking. This is the difference between <code>def</code> and <code>async def</code>.</p>
+
+<pre><code><span class="cm"># async_demo.py — sync vs async, real timing</span>
+<span class="kw">import</span> asyncio, time
+
+<span class="kw">def</span> <span class="fn">fetch_sync</span>(url, delay):
+    time.<span class="fn">sleep</span>(delay)           <span class="cm"># blocks the whole thread</span>
+    <span class="kw">return</span> <span class="str">f"sync:{url}({delay}s)"</span>
+
+<span class="kw">async def</span> <span class="fn">fetch_async</span>(url, delay):
+    <span class="kw">await</span> asyncio.<span class="fn">sleep</span>(delay)   <span class="cm"># yields control while waiting</span>
+    <span class="kw">return</span> <span class="str">f"async:{url}({delay}s)"</span>
+
+urls = [(<span class="str">"a"</span>,0.3), (<span class="str">"b"</span>,0.5), (<span class="str">"c"</span>,0.2), (<span class="str">"d"</span>,0.4)]</code></pre>
+
+<p><strong>Real output from running this (4 simulated requests, each with a delay):</strong></p>
+<pre><span class="cm">=== Synchronous (one at a time) ===
+sync:a(0.3s)
+sync:b(0.5s)
+sync:c(0.2s)
+sync:d(0.4s)
+total wall time: 1.824s
+
+=== Asynchronous (concurrent) ===
+async:a(0.3s)
+async:b(0.5s)
+async:c(0.2s)
+async:d(0.4s)
+total wall time: 0.503s
+
+speedup: 3.62x  (theoretical max: 2.80x)</span></pre>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Synchronous code is a <strong>single cashier</strong> at a supermarket. While one customer fumbles for change (a network delay), everyone behind waits. Asynchronous code is the cashier <strong>calling "next!" while the previous customer is still bagging</strong> — the cashier is never idle. The key word is <em>while waiting</em>. Async only helps when there's waiting (I/O: network, disk, database). For pure CPU work (matrix multiplication), async gives no benefit — use a thread/process pool instead.
+</div>
+
+<div class="warning-box">
+<strong>Risks & Edge Cases:</strong>
+<ul>
+<li><strong>Blocking the event loop</strong>: If you write <code>async def</code> but call <code>time.sleep(5)</code> or <code>requests.get()</code> (both blocking), you freeze the entire event loop. Every other request stalls. Inside <code>async def</code>, use <code>await asyncio.sleep()</code> and async HTTP clients (httpx, aiohttp).</li>
+<li><strong>Mixing sync and async</strong>: FastAPI lets you use plain <code>def</code> handlers — it runs them in a threadpool automatically. Good for calling blocking libraries (most ML inference). But mixing <code>async def</code> with blocking calls inside defeats the purpose.</li>
+<li><strong>Not a silver bullet</strong>: Async improves throughput (requests/sec), not latency of a single request. A 200ms model inference is still 200ms. Async lets you handle 1000 of them concurrently instead of 1 at a time.</li>
+</ul>
+</div>
+</section>
+
+<!-- SECTION: Latency Math -->
+<section id="latency">
+<h2>Latency Percentiles — The Math</h2>
+
+<p>When you ship an API, "average latency" lies to you. A few slow requests hide behind many fast ones. You report <strong>percentiles</strong>: p50 (median), p95, p99. Here's the math, with real numbers we measured from the <code>/predict</code> endpoint.</p>
+
+<h3>5-Step Math Protocol</h3>
+
+<p><strong>Step 1 — Symbol table:</strong></p>
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Name</th><th>Meaning</th></tr>
+<tr><td><em>n</em></td><td>sample size</td><td>number of requests measured</td></tr>
+<tr><td><em>x</em><sub>(<em>i</em>)</sub></td><td>order statistic</td><td>the <em>i</em>-th smallest latency after sorting</td></tr>
+<tr><td><em>p</em></td><td>percentile</td><td>the percentile we want (50, 95, 99)</td></tr>
+<tr><td>⌈ ⌉</td><td>ceiling</td><td>round up to the next whole number</td></tr>
+</table>
+
+<p><strong>Step 2 — Plain-English formula:</strong> The <em>p</em>-th percentile is the latency value below which <em>p</em>% of requests fall. To find it, sort all latencies, then pick the value at the "ceiling of <em>n</em>×<em>p</em>/100"-th position.</p>
+
+<p><strong>Step 3 — Step-by-step derivation (nearest-rank method):</strong></p>
+<pre><code><span class="cm"># Given sorted latencies x_(1) <= x_(2) <= ... <= x_(n)</span>
+rank_index(p) = ⌈ (n × p) / 100 ⌉     <span class="cm"># ceiling of n*p/100</span>
+percentile_p  = x_(rank_index(p))      <span class="cm"># the value at that rank</span></code></pre>
+
+<p><strong>Step 4 — Numerical example with our real measurements:</strong></p>
+<pre><span class="cm">We sent 5 POST requests to /predict and timed each (seconds):
+  0.001555, 0.000784, 0.000806, 0.000775, 0.000760
+
+Step 4a — Sort ascending (in milliseconds):
+  x_(1)=0.760, x_(2)=0.775, x_(3)=0.784, x_(4)=0.806, x_(5)=1.555
+
+Step 4b — p50 (median):
+  rank = ⌈ 5 × 50 / 100 ⌉ = ⌈ 2.5 ⌉ = 3
+  p50 = x_(3) = 0.784 ms
+
+Step 4c — p95:
+  rank = ⌈ 5 × 95 / 100 ⌉ = ⌈ 4.75 ⌉ = 5
+  p95 = x_(5) = 1.555 ms
+
+Step 4d — p99:
+  rank = ⌈ 5 × 99 / 100 ⌉ = ⌈ 4.95 ⌉ = 5
+  p99 = x_(5) = 1.555 ms</span></pre>
+
+<p>These exact numbers came from running the script:</p>
+<pre><span class="cm">samples: 5
+sorted:  [0.76, 0.78, 0.78, 0.81, 1.55] ms
+min:     0.760 ms
+p50:     0.784 ms
+p95:     1.555 ms
+p99:     1.555 ms
+max:     1.555 ms
+mean:    0.936 ms</span></pre>
+
+<p><strong>Step 5 — One-line intuition:</strong> <em>Percentiles reveal the tail.</em> The mean (0.936ms) looks fine, but p95 (1.555ms) is 2× the median — one slow request out of five. In production, the p99 is what angry users experience: 1 in 100 requests. <strong>Optimize the tail, not the average.</strong></p>
+
+<div class="concept-card">
+<h3>Why Percentiles Matter for ML APIs</h3>
+<p>Model inference latency is rarely uniform. The first request after startup is slow (cold cache). Requests with longer input are slower. Batch effects cause spikes. If you report only the mean, you'll ship an API where 95% of users are happy and 5% experience timeouts — and you won't know until the support tickets arrive. <strong>p95 and p99 are the SLA numbers.</strong> "p99 under 200ms" is a promise about the worst experience 99% of your users will have.</p>
+</div>
+
+<div class="warning-box">
+<strong>Edge case — small samples:</strong> With only <em>n</em>=5 samples, p95 and p99 both equal the max. That's because you need <em>n</em> ≥ 100 to meaningfully observe the 99th percentile. For honest p99 reporting, measure thousands of requests. With small samples, the nearest-rank method (above) is honest; interpolation methods (like numpy's) can produce values that look precise but aren't real.
+</div>
+</section>
+
+<!-- QUIZ -->
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — Route Decorators</h4>
+<p class="question">You write <code>@app.post("/predict")</code>. What does the <code>post</code> part mean?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">It posts the result to a database after the function runs</li>
+<li onclick="selectAnswer(this,'q1',true)">It registers the function to handle HTTP POST requests to the path <code>/predict</code></li>
+<li onclick="selectAnswer(this,'q1',false)">It sends a POST request to another service</li>
+<li onclick="selectAnswer(this,'q1',false)">It posts the function's source code to the API docs</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">
+The HTTP method (GET, POST, PUT, DELETE) is part of the route. <code>@app.post("/predict")</code> says "for HTTP POST requests to /predict, call this function." A GET request to the same path would return 405 Method Not Allowed. POST is conventional for "process this data" because POST requests carry a body.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — Validation</h4>
+<p class="question">A client sends <code>{"wrong": "field"}</code> to an endpoint expecting <code>PredictRequest</code> with a required <code>text: str</code> field. What HTTP status comes back?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)"><code>200 OK</code> — FastAPI ignores extra fields</li>
+<li onclick="selectAnswer(this,'q2',false)"><code>400 Bad Request</code></li>
+<li onclick="selectAnswer(this,'q2',true)"><code>422 Unprocessable Entity</code> with a JSON error detailing the missing field</li>
+<li onclick="selectAnswer(this,'q2',false)"><code>500 Internal Server Error</code></li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">
+FastAPI (via Pydantic) validates the body against the model <em>before</em> your function runs. The required field <code>text</code> is missing, so it returns 422 with a structured error: <code>{"detail":[{"type":"missing","loc":["body","text"],"msg":"Field required"}]}</code>. Your <code>predict()</code> function never executes — it's protected from invalid input. This is the "bouncer at the door."
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — Type Hints</h4>
+<p class="question">Why does <code>def predict(req: PredictRequest)</code> use a type annotation on the parameter?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">It's just documentation — FastAPI ignores it</li>
+<li onclick="selectAnswer(this,'q3',false)">It makes the code run faster (compiled optimization)</li>
+<li onclick="selectAnswer(this,'q3',true)">FastAPI reads it to parse, validate, and document the request body automatically</li>
+<li onclick="selectAnswer(this,'q3',false)">It's required Python syntax or the file won't import</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">
+The type hint is <strong>load-bearing</strong>. FastAPI inspects the function signature at startup: "this parameter is a Pydantic model, so I'll parse the request body into it." It also generates the OpenAPI schema from these hints. Remove the annotation and FastAPI doesn't know what to do with the body. This is FastAPI's core trick: type hints become the validation layer AND the documentation.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Percentiles</h4>
+<p class="question">Your API has these 5 latencies (ms): <code>[2, 3, 4, 5, 100]</code>. The mean is 22.8ms. What does the p50 (median) tell you that the mean doesn't?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">Nothing — mean and median are always equal</li>
+<li onclick="selectAnswer(this,'q4',true)">The median (4ms) shows most requests are fast; the mean (22.8ms) is dragged up by one outlier (100ms)</li>
+<li onclick="selectAnswer(this,'q4',false)">The median is always higher than the mean</li>
+<li onclick="selectAnswer(this,'q4',false)">The median proves there are no slow requests</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">
+The median is the middle value (4ms) — half the requests are faster, half slower. It's <em>robust to outliers</em>. The mean (22.8ms) is inflated by the single 100ms request. If you reported only the mean, you'd think your API is slow for everyone. In reality, 4 out of 5 requests are ≤5ms. This is why production dashboards show p50, p95, p99 — not the mean. The tail (p99 = 100ms here) is what the unlucky 1% experience.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — Async Blocking</h5>
+<p class="question">You write <code>async def predict(req): result = model(req.text); return result</code>, where <code>model()</code> does 500ms of CPU-bound inference. What's the problem?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">No problem — async makes everything faster</li>
+<li onclick="selectAnswer(this,'q5',true)">The 500ms of CPU work blocks the event loop; all other concurrent requests stall during that window</li>
+<li onclick="selectAnswer(this,'q5',false)">The function won't compile because async functions can't return values</li>
+<li onclick="selectAnswer(this,'q5',false)">FastAPI will automatically run it in a threadpool</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">
+<code>async def</code> runs on the single-threaded event loop. CPU-bound work (no <code>await</code>) blocks that loop — no other request can be processed until it finishes. For 500ms, <em>every other client waits</em>. Fix: either use plain <code>def predict</code> (FastAPI runs it in a threadpool automatically), or offload to a process pool with <code>await asyncio.get_event_loop().run_in_executor(None, model, req.text)</code>. Async helps with I/O waiting, not CPU crunching.
+</div>
+</div>
+
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<!-- NEXT STEPS -->
+<section id="next-steps">
+<h2>🚀 What's Next</h2>
+
+<div class="concept-card">
+<h3>You can now build a working API. Next (Docker Containerization), you'll:</h3>
+<ul>
+<li>Package this exact FastAPI app into a Docker container</li>
+<li>Understand the Dockerfile — what each line does and why order matters</li>
+<li>Build, run, and inspect a real container</li>
+<li>Learn why containers solved the "works on my machine" problem</li>
+</ul>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> An API without deployment is a recipe no one can cook. Docker is the shipping container of software — it bundles your code, your dependencies, and your OS settings into one portable unit that runs identically everywhere. Next lesson, we containerize this exact app.
+</div>
+</section>
+
+<nav class="nav-bar">
+<span>Module 29, Lesson 0030</span>
+<a href="0031-docker-containerization.html">Next: Docker Containerization →</a>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

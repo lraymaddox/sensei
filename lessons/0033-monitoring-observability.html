@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0033: Monitoring & Observability</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+
+<h1>👁️ Module 29, Lesson 0033: Monitoring & Observability</h1>
+<p><em>Your API is deployed. Users are hitting it. Is it working? Without monitoring, you're flying blind — you find out about problems when users complain. Observability is the instrumentation that lets you see inside a running system. We'll generate real structured logs, metrics, and latency histograms.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> A system without observability is like a <strong>car with no dashboard</strong>. The engine runs, but you can't see the speed, fuel, or temperature. You discover the engine overheated when smoke pours out. Observability instruments the system so you can <em>see</em> what's happening in real time: how many requests, how fast, how many errors. You diagnose problems <em>before</em> users notice. In production ML systems, this isn't optional — it's how you sleep at night.
+</div>
+
+<nav class="nav-bar">
+<a href="#three-pillars">Three Pillars</a>
+<a href="#logging">Logging</a>
+<a href="#metrics">Metrics</a>
+<a href="#tracing">Tracing</a>
+<a href="#slo-math">SLI/SLO Math</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<!-- SECTION: Three Pillars -->
+<section id="three-pillars">
+<h2>The Three Pillars of Observability</h2>
+
+<div class="concept-card">
+<h3>Logs, Metrics, Traces</h3>
+<p>Observability rests on three types of telemetry, each answering a different question:</p>
+</div>
+
+<table class="symbol-table">
+<tr><th>Pillar</th><th>Answers</th><th>Granularity</th><th>Example</th></tr>
+<tr><td><strong>Logs</strong></td><td>"What happened?"</td><td>Discrete events</td><td>"Request req-abc failed: division by zero"</td></tr>
+<tr><td><strong>Metrics</strong></td><td>"How much / how fast?"</td><td>Aggregated numbers</td><td>"predict_total = 4, p95_latency = 1.5ms"</td></tr>
+<tr><td><strong>Traces</strong></td><td>"Where was time spent?"</td><td>Request-scoped timeline</td><td>"req-abc: embed=12ms → search=8ms → rank=3ms"</td></tr>
+</table>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The three pillars form a <strong>zoom lens</strong>. Metrics are the wide-angle view — "are we healthy overall?" (request rate, error rate, latency). Logs are the telephoto — "what exactly happened in this one failing request?" Traces are the microscope — "where, inside this request, did the 2 seconds go?" You start with metrics to detect the problem, use traces to localize it, then read logs to understand the root cause.
+</div>
+
+<div class="warning-box">
+<strong>Key insight:</strong> "Monitoring" and "observability" are related but different. <strong>Monitoring</strong> is collecting data (you set up dashboards and alerts). <strong>Observability</strong> is a property of the system — can you answer new questions about it without deploying new code? A system with rich, structured logs and traces is observable; one with sparse, unstructured logs is merely monitored. Observability is the goal; monitoring is the means.
+</div>
+</section>
+
+<!-- SECTION: Logging -->
+<section id="logging">
+<h2>Structured Logging — The Foundation</h2>
+
+<p>The #1 logging rule for production: <strong>log in structured format (JSON), not free text.</strong> Free text logs ("Request failed for user 42") are hard to search and parse. JSON logs (<code>{"level":"ERROR","user_id":42,"msg":"request failed"}</code>) are machine-queryable. Here's a real structured logger:</p>
+
+<pre><code><span class="cm"># logging_demo.py — structured JSON logging (the production pattern)</span>
+<span class="kw">import</span> logging, json, time, sys
+
+<span class="kw">class</span> <span class="tp">JsonFormatter</span>(logging.Formatter):
+    <span class="kw">def</span> <span class="fn">format</span>(self, record):
+        log = {
+            <span class="str">"ts"</span>: time.<span class="fn">strftime</span>(<span class="str">"%Y-%m-%dT%H:%M:%S"</span>, time.<span class="fn">gmtime</span>(record.created)),
+            <span class="str">"level"</span>: record.levelname,
+            <span class="str">"logger"</span>: record.name,
+            <span class="str">"msg"</span>: record.<span class="fn">getMessage</span>(),
+        }
+        <span class="kw">if</span> <span class="fn">hasattr</span>(record, <span class="str">"request_id"</span>):
+            log[<span class="str">"request_id"</span>] = record.request_id
+        <span class="kw">if</span> <span class="fn">hasattr</span>(record, <span class="str">"latency_ms"</span>):
+            log[<span class="str">"latency_ms"</span>] = <span class="fn">round</span>(record.latency_ms, <span class="num">2</span>)
+        <span class="kw">return</span> json.<span class="fn">dumps</span>(log)
+
+logger = logging.<span class="fn">getLogger</span>(<span class="str">"sensei.api"</span>)
+handler = logging.<span class="fn">StreamHandler</span>(sys.stdout)
+handler.<span class="fn">setFormatter</span>(<span class="fn">JsonFormatter</span>())
+logger.<span class="fn">addHandler</span>(handler)</code></pre>
+
+<p><strong>Real output — logging the lifecycle of one request:</strong></p>
+<pre><span class="cm">{"ts": "2026-07-26T18:23:45", "level": "INFO", "logger": "sensei.api", "msg": "request received", "request_id": "req-abc"}
+{"ts": "2026-07-26T18:23:46", "level": "DEBUG", "logger": "sensei.api", "msg": "model loaded from cache", "request_id": "req-abc"}
+{"ts": "2026-07-26T18:23:46", "level": "INFO", "logger": "sensei.api", "msg": "response sent", "request_id": "req-abc", "latency_ms": 70.3}
+{"ts": "2026-07-26T18:23:46", "level": "ERROR", "logger": "sensei.api", "msg": "division failed", "request_id": "req-abc"}</span></pre>
+
+<div class="concept-card">
+<h3>Why <code>request_id</code> Is Critical</h3>
+<p>Notice every log line carries <code>"request_id": "req-abc"</code>. In production, thousands of requests interleave in the logs. Without a correlation ID, you can't tell which logs belong to which request. The pattern: generate a unique ID at the start of each request, attach it to every log line, and propagate it to downstream calls. Then you can filter <code>request_id=req-abc</code> and see the complete journey of that one request.</p>
+</div>
+
+<table class="symbol-table">
+<tr><th>Level</th><th>When to use</th><th>Production default</th></tr>
+<tr><td><code>DEBUG</code></td><td>Detailed diagnostic info (developer troubleshooting)</td><td>Off in production</td></tr>
+<tr><td><code>INFO</code></td><td>Routine operations (request received, model loaded)</td><td>On</td></tr>
+<tr><td><code>WARNING</code></td><td>Something unexpected but recoverable (slow query, retry)</td><td>On</td></tr>
+<tr><td><code>ERROR</code></td><td>Operation failed but the service continues</td><td>On (alert on rate)</td></tr>
+<tr><td><code>CRITICAL</code></td><td>Service is broken (out of memory, can't connect to DB)</td><td>On (page someone)</td></tr>
+</table>
+
+<div class="warning-box">
+<strong>Risks & Edge Cases:</strong>
+<ul>
+<li><strong>Log volume</strong>: Logging every request at INFO can produce gigabytes/day. Use sampling (log 1% of healthy requests, 100% of errors) or aggregate to metrics. Disk space is finite.</li>
+<li><strong>Sensitive data</strong>: Never log passwords, API keys, PII. Structured logging makes this easier to enforce (a middleware can redact known-sensitive fields), but you must be deliberate. A log of <code>{"user_password":"hunter2"}</code> in a SIEM system is a breach.</li>
+<li><strong>Synchronous logging</strong>: If your logger blocks (writing to a slow network sink), it slows your request. Use async log handlers or local file + a log shipper (Fluentd, Filebeat).</li>
+</ul>
+</div>
+</section>
+
+<!-- SECTION: Metrics -->
+<section id="metrics">
+<h2>Metrics — Counters, Gauges, Histograms</h2>
+
+<p>Metrics are aggregated numbers that answer "how much" and "how fast." Three types cover 90% of needs:</p>
+
+<table class="symbol-table">
+<tr><th>Type</th><th>Analogy</th><th>Example</th></tr>
+<tr><td><strong>Counter</strong></td><td>Odometer (only goes up)</td><td><code>requests_total = 14523</code></td></tr>
+<tr><td><strong>Gauge</strong></td><td>Speedometer (goes up and down)</td><td><code>active_connections = 42</code></td></tr>
+<tr><td><strong>Histogram</strong></td><td>Distribution of values</td><td><code>latency: p50=5ms, p95=20ms, p99=100ms</code></td></tr>
+</table>
+
+<p>Here's a real in-memory metrics example (production would use the Prometheus client library):</p>
+
+<pre><code><span class="cm"># Metrics counter example (in-memory, like Prometheus client)</span>
+<span class="kw">from</span> collections <span class="kw">import</span> defaultdict
+
+metrics = defaultdict(<span class="fn">int</span>)
+events = [<span class="str">"predict"</span>, <span class="str">"predict"</span>, <span class="str">"health"</span>, <span class="str">"predict"</span>, <span class="str">"health"</span>, <span class="str">"health"</span>, <span class="str">"predict"</span>, <span class="str">"error"</span>]
+<span class="kw">for</span> e <span class="kw">in</span> events:
+    metrics[e] += <span class="num">1</span>
+<span class="kw">for</span> k <span class="kw">in</span> <span class="fn">sorted</span>(metrics):
+    <span class="fn">print</span>(<span class="str">f'  predict_total{{endpoint="{k}"}} {metrics[k]}'</span>)</code></pre>
+
+<p><strong>Real output (Prometheus text format):</strong></p>
+<pre><span class="cm">  predict_total{endpoint="error"} 1
+  predict_total{endpoint="health"} 3
+  predict_total{endpoint="predict"} 4</span></pre>
+
+<p>A latency histogram buckets response times into ranges. This is how you compute p95/p99 in production:</p>
+
+<pre><code><span class="cm"># A histogram of latencies (mock)</span>
+latencies = [<span class="num">12</span>, <span class="num">18</span>, <span class="num">22</span>, <span class="num">25</span>, <span class="num">31</span>, <span class="num">44</span>, <span class="num">55</span>, <span class="num">67</span>, <span class="num">120</span>, <span class="num">240</span>]  <span class="cm"># ms</span>
+buckets = [<span class="num">0</span>, <span class="num">25</span>, <span class="num">50</span>, <span class="num">100</span>, <span class="num">250</span>, <span class="num">1000</span>]
+<span class="kw">for</span> i <span class="kw">in</span> <span class="fn">range</span>(<span class="fn">len</span>(buckets) - <span class="num">1</span>):
+    lo, hi = buckets[i], buckets[i+<span class="num">1</span>]
+    count = <span class="fn">sum</span>(<span class="num">1</span> <span class="kw">for</span> x <span class="kw">in</span> latencies <span class="kw">if</span> lo <= x < hi)
+    bar = <span class="str">"#"</span> * count
+    <span class="fn">print</span>(<span class="str">f'  [{lo:>4}, {hi:>4}) ms : {bar} ({count})'</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">  [   0,   25) ms : ### (3)
+  [  25,   50) ms : ### (3)
+  [  50,  100) ms : ## (2)
+  [ 100,  250) ms : ## (2)
+  [ 250, 1000) ms :  (0)</span></pre>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Metrics are the <strong>dashboard instruments</strong>. A counter is the odometer (total distance — only increases). A gauge is the fuel gauge (current level — fluctuates). A histogram is the tachometer's redline distribution (how often are you in each RPM band). In Prometheus, you scrape these from a <code>/metrics</code> endpoint every 15 seconds; Grafana visualizes them as dashboards. You don't store every request's latency — you store the histogram buckets, which compress 1 million requests into ~20 numbers.
+</div>
+
+<div class="concept-card">
+<h3>The Four Golden Signals (Google SRE)</h3>
+<p>Google's SRE book defines the four metrics you must monitor on any service:</p>
+<ol>
+<li><strong>Latency</strong> — how long requests take (track p50, p95, p99 separately for success vs error)</li>
+<li><strong>Traffic</strong> — how much demand (requests/sec, bytes/sec)</li>
+<li><strong>Errors</strong> — rate of failed requests (HTTP 5xx, application errors)</li>
+<li><strong>Saturation</strong> — how full your resources are (CPU, memory, queue depth, GPU utilization)</li>
+</ol>
+<p>If any of these spike anomalously, you have a problem. These four cover 90% of incidents.</p>
+</div>
+</section>
+
+<!-- SECTION: Tracing -->
+<section id="tracing">
+<h2>Distributed Tracing</h2>
+
+<p>When a request flows through multiple services (API → queue → worker → database → external API), logs alone can't show you the full path. <strong>Distributed tracing</strong> connects the dots: a single trace shows the entire journey with timing for each step.</p>
+
+<div class="flow-diagram">
+<p>A trace for request <code>req-abc</code>:</p>
+<p><span class="flow-accent">[API]</span> receive request (0ms–2ms)</p>
+<p>└─ <span class="flow-accent">[Auth]</span> verify token (2ms–5ms)</p>
+<p>└─ <span class="flow-accent">[Model]</span> run inference (5ms–180ms) ← <em>the slow part</em></p>
+<p>&nbsp;&nbsp;&nbsp;└─ <span class="flow-accent">[DB]</span> fetch embedding (10ms–15ms)</p>
+<p>&nbsp;&nbsp;&nbsp;└─ <span class="flow-accent">[GPU]</span> forward pass (20ms–170ms)</p>
+<p>└─ <span class="flow-accent">[API]</span> serialize response (180ms–185ms)</p>
+<p style="margin-top: 0.5rem;"><strong>Total: 185ms</strong> — but the trace shows <em>where</em>: 150ms in GPU forward pass.</p>
+</div>
+
+<div class="concept-card">
+<h3>Spans and Trace Context</h3>
+<p>A <strong>trace</strong> is a tree of <strong>spans</strong>. Each span has: a name, a start time, a duration, and a parent span. The root span is the entire request. Child spans are sub-operations. The magic: a <code>trace_id</code> and <code>span_id</code> propagate across service boundaries (via HTTP headers). So when your API calls your worker via a queue, the trace continues — you see the end-to-end picture in one view (Jaeger, Zipkin, Honeycomb).</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> A trace is a <strong>stack trace for time</strong>. A stack trace shows you <em>where</em> in the code you are (function call hierarchy). A distributed trace shows you <em>where in time and across services</em> a request is. When a request is slow, the trace pinpoints the culprit span ("170ms in GPU forward pass") so you don't waste time profiling the wrong component.
+</div>
+
+<div class="warning-box">
+<strong>Key insight — sampling:</strong> Tracing every request is expensive (each span is a network write to the tracing backend). Production systems use <strong>sampling</strong>: trace 1% of requests normally, but trace 100% of errors (called "tail-based sampling" — keep the interesting ones). This keeps costs bounded while ensuring you always have traces for failing requests.
+</div>
+</section>
+
+<!-- SECTION: SLO Math -->
+<section id="slo-math">
+<h2>SLI, SLO, Error Budgets — The Math</h2>
+
+<p>To monitor meaningfully, you need targets. An <strong>SLO</strong> (Service Level Objective) is a promise: "99% of requests succeed in under 200ms." The math of "how many 9s" is core to production engineering.</p>
+
+<h3>5-Step Math Protocol: Availability and Error Budgets</h3>
+
+<p><strong>Step 1 — Symbol table:</strong></p>
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Name</th><th>Meaning</th></tr>
+<tr><td><em>A</em></td><td>availability</td><td>fraction of requests that succeed (0 to 1)</td></tr>
+<tr><td><em>n</em><sub>9</sub></td><td>"nines"</td><td>shorthand: 99% = "two nines", 99.9% = "three nines"</td></tr>
+<tr><td><em>B</em></td><td>error budget</td><td>allowed fraction of failures = 1 − <em>A</em></td></tr>
+<tr><td><em>T</em></td><td>time window</td><td>the period (usually 30 days)</td></tr>
+<tr><td><em>D</em></td><td>downtime</td><td>maximum allowed downtime in the window</td></tr>
+</table>
+
+<p><strong>Step 2 — Plain-English formula:</strong> Error budget = 1 − availability. Over a time window <em>T</em>, the maximum allowed downtime is <em>D</em> = <em>T</em> × (1 − <em>A</em>). The "nines" scale tells you how strict your target is.</p>
+
+<p><strong>Step 3 — Step-by-step derivation:</strong></p>
+<pre><code><span class="cm"># Availability from counts</span>
+A = successful_requests / total_requests
+
+<span class="cm"># Error budget (fraction of requests allowed to fail)</span>
+B = 1 - A
+
+<span class="cm"># Allowed downtime over window T (in same units as T)</span>
+D = T × B = T × (1 - A)</code></pre>
+
+<p><strong>Step 4 — Numerical example (the famous "nines" table):</strong></p>
+<pre><span class="cm">Let T = 30 days = 43,200 minutes (a common SLO window).
+
+Two nines   (99%):   B = 0.01      D = 43200 × 0.01   =   432 min  = 7.2 hours
+Three nines (99.9%): B = 0.001     D = 43200 × 0.001  =  43.2 min
+Four nines  (99.99%):B = 0.0001    D = 43200 × 0.0001 =  4.32 min
+Five nines  (99.999%):B = 0.00001  D = 43200 × 0.00001 = 0.432 min = 25.9 sec</span></pre>
+
+<p><strong>Step 5 — One-line intuition:</strong> <em>Each additional "nine" costs 10× more engineering effort.</em> Two nines (7 hours downtime/month) is achievable by a small team. Five nines (26 seconds/month) requires redundant everything — multiple data centers, automated failover, chaos testing. <strong>Pick the SLO your users actually need, not the highest one.</strong></p>
+
+<div class="concept-card">
+<h3>The Error Budget Philosophy</h3>
+<p>The error budget isn't a failure — it's a <em>resource</em>. If your SLO is 99.9% and you've only used 0.05% this month, you have 0.05% of "budget" left to spend. That budget is for <strong>taking risks</strong>: launching new features, doing migrations, running experiments. When the budget is exhausted, you stop shipping and focus on reliability. This aligns product (wants to ship fast) and engineering (wants stability) — the budget is the客观 referee.</p>
+</div>
+
+<div class="warning-box">
+<strong>Edge case — latency SLOs vs availability SLOs:</strong> An SLO like "99% of requests under 200ms" is a <strong>latency SLO</strong>, different from an availability SLO ("99.9% of requests succeed"). A request can succeed (availability) but be too slow (violates latency SLO). Track both. A common pattern: "99% available AND 99% of successful requests under 200ms p99." Both must hold. Violating either burns the error budget.
+</div>
+</section>
+
+<!-- QUIZ -->
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — Three Pillars</h4>
+<p class="question">A user reports "the API is slow." Which observability pillar do you check FIRST to confirm and quantify the problem?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">Logs — read every request to find the slow ones</li>
+<li onclick="selectAnswer(this,'q1',true)">Metrics — check the latency dashboard (p95, p99) to confirm the spike and see when it started</li>
+<li onclick="selectAnswer(this,'q1',false)">Traces — immediately trace every request</li>
+<li onclick="selectAnswer(this,'q1',false)">Deploy a debugger to production</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">
+Metrics are the wide-angle lens — they tell you IF there's a problem and WHEN it started, across all requests. A latency dashboard showing p95 jumped from 5ms to 200ms at 2pm confirms the report in seconds. Then you use traces to find WHERE (which span is slow) and logs to find WHY (specific errors). This is the standard debugging flow: metrics to detect, traces to localize, logs to diagnose.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — Structured Logging</h4>
+<p class="question">Why log in JSON (<code>{"level":"ERROR","request_id":"abc","msg":"failed"}</code>) instead of free text ("ERROR request abc failed")?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">JSON is faster to write</li>
+<li onclick="selectAnswer(this,'q2',true)">JSON is machine-parseable — you can filter by <code>request_id</code>, aggregate by <code>level</code>, and index fields in a log database (Elasticsearch, Loki)</li>
+<li onclick="selectAnswer(this,'q2',false)">Free text logs can't be read by humans</li>
+<li onclick="selectAnswer(this,'q2',false)">It's required by the JSON specification</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">
+Structured JSON logs are queryable. With free text, finding "all ERROR logs for request abc" requires fragile regex. With JSON, it's a structured query: <code>level=ERROR AND request_id=abc</code>. Log aggregation tools (ELK, Loki, Datadog) index JSON fields, enabling fast filtering and aggregation across millions of log lines. The <code>request_id</code> field is especially powerful — it correlates all logs from one request.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — Metric Types</h4>
+<p class="question">You want to track "number of active database connections." Which metric type?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">Counter — it only goes up</li>
+<li onclick="selectAnswer(this,'q3',true)">Gauge — it goes up and down as connections open and close</li>
+<li onclick="selectAnswer(this,'q3',false)">Histogram — it's a distribution</li>
+<li onclick="selectAnswer(this,'q3',false)">Summary — it's a percentile</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">
+A <strong>gauge</strong> represents a value that can go up or down — perfect for "current number of active connections," "queue depth," "memory usage," "CPU temperature." A counter (like total requests served) only increases. A histogram is for distributions (latency buckets). Choosing the right type matters: if you use a counter for connections, you can't tell when they close — the number just grows forever.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Nines Math</h4>
+<p class="question">Your SLO is "three nines" (99.9% availability) over a 30-day window. What's your allowed downtime?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">7.2 hours</li>
+<li onclick="selectAnswer(this,'q4',true)">43.2 minutes</li>
+<li onclick="selectAnswer(this,'q4',false)">4.32 minutes</li>
+<li onclick="selectAnswer(this,'q4',false)">26 seconds</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">
+30 days = 43,200 minutes. Error budget = 1 − 0.999 = 0.001. Allowed downtime = 43,200 × 0.001 = 43.2 minutes per month. That's tight — a single bad deploy that takes 45 minutes to roll back blows the entire month's budget. This is why three nines requires careful deployment practices (canary releases, fast rollback). Four nines (4.32 min) requires redundancy and automation; five nines (26 sec) requires multiple data centers.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — Error Budget</h4>
+<p class="question">Your team has a 99.9% SLO. Halfway through the month, you've had 50 minutes of downtime (budget is 43.2 min). What should happen?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">Nothing — you still have time left in the month</li>
+<li onclick="selectAnswer(this,'q5',false)">Increase the SLO to 99.99% to compensate</li>
+<li onclick="selectAnswer(this,'q5',true)">The error budget is exhausted — freeze new feature launches and focus on reliability until the budget recovers</li>
+<li onclick="selectAnswer(this,'q5',false)">Delete the monitoring to avoid seeing the bad numbers</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">
+The error budget is a policy, not just a measurement. When it's exhausted, the system is less reliable than promised — users are experiencing more failures than the SLO allows. The standard SRE response: freeze risky changes (new features, migrations) and redirect engineering effort to reliability (fixing the root cause of the downtime, adding redundancy, improving rollback speed). This balances shipping speed (uses budget) against stability (preserves budget).
+</div>
+</div>
+
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<!-- NEXT STEPS -->
+<section id="next-steps">
+<h2>🚀 What's Next</h2>
+
+<div class="concept-card">
+<h3>You can now see inside your running system. Next (Mini-Project: Deploy RAG as API), you'll combine everything:</h3>
+<ul>
+<li>Build a working RAG (Retrieval-Augmented Generation) API endpoint</li>
+<li>Use FastAPI routes + Pydantic validation + cosine similarity retrieval</li>
+<li>Hit it with real curl and see real latency</li>
+<li>This is the capstone — every concept from Lessons 0030–0033 in one app</li>
+</ul>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> You've learned the individual tools: APIs (0030), containers (0031), queues (0032), monitoring (0033). The mini-project wires them together into a complete system — a RAG API that retrieves relevant documents and generates answers. This is the architecture behind production AI features (ChatGPT's browsing, enterprise search assistants). Next lesson, you build it for real.
+</div>
+</section>
+
+<nav class="nav-bar">
+<a href="0032-message-queues-async-tasks.html">← Previous: Message Queues</a>
+<a href="0034-mini-project-deploy-rag-api.html">Next: Mini-Project →</a>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

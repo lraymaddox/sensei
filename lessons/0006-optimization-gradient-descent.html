@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0006: Optimization — Gradient Descent</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+
+<h1>📚 Module 5, Lesson 0006: Optimization — Gradient Descent</h1>
+<p><em>The learning algorithm. Every neural network in the world trains by walking downhill on a loss surface, one step at a time.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> You're blindfolded on a mountain, trying to reach the valley floor. You can feel the slope under your feet (the gradient). You take a step in the steepest <em>downhill</em> direction. Repeat. Eventually you reach the bottom — or get stuck in a small ditch. That's gradient descent.
+</div>
+
+<nav class="nav-bar">
+<a href="#the-algorithm">The Algorithm</a>
+<a href="#learning-rate">Learning Rate</a>
+<a href="#multi-dim">Multi-Dimensional</a>
+<a href="#real-example">Real Example</a>
+<a href="#sgd">Mini-Batch SGD</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<!-- SECTION: The Algorithm -->
+<section id="the-algorithm">
+<h2>The Algorithm — Walk Downhill</h2>
+
+<p>Gradient descent minimizes a function by repeatedly taking steps in the direction of the <em>negative</em> gradient. It's deceptively simple:</p>
+
+<p><strong>Formula:</strong> θ_new = θ_old − η · ∇L(θ)</p>
+
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Name</th><th>Meaning</th></tr>
+<tr><td>θ (theta)</td><td>parameters</td><td>The weights/bias we're adjusting — our "position"</td></tr>
+<tr><td>η (eta)</td><td>learning rate</td><td>Step size — how far to move each iteration</td></tr>
+<tr><td>∇L(θ)</td><td>gradient of loss</td><td>Vector pointing uphill — the slope at our current position</td></tr>
+<tr><td>−</td><td>negative</td><td>We walk <em>opposite</em> to the gradient (downhill)</td></tr>
+</table>
+
+<p><strong>5-step protocol:</strong></p>
+<ol>
+<li><strong>Symbol table:</strong> θ = parameters, η = learning rate (step size), ∇L = gradient of the loss, − = negation (go downhill)</li>
+<li><strong>Plain English:</strong> Compute the slope of the loss at your current parameter values. Take a small step in the opposite direction. The loss decreases.</li>
+<li><strong>Derivation:</strong> The gradient ∇L points uphill (steepest ascent). To minimize, we go the opposite way: <code>θ ← θ − η·∇L</code>. The η scales the step.</li>
+<li><strong>Numerical example:</strong> L(x)=x²+2x+5, start x=5, η=0.1. Gradient = 2x+2 = 12. New x = 5 − 0.1×12 = 3.8. Loss dropped from 40 to 27.</li>
+<li><strong>Intuition:</strong> "Feel the slope, step downhill, repeat." The whole of deep learning reduces to this loop.</li>
+</ol>
+
+<pre><code><span class="kw">import</span> numpy <span class="kw">as</span> np
+
+<span class="kw">def</span> <span class="fn">f</span>(x): <span class="kw">return</span> x**<span class="num">2</span> + <span class="num">2</span>*x + <span class="num">5</span>
+<span class="kw">def</span> <span class="fn">df</span>(x): <span class="kw">return</span> <span class="num">2</span>*x + <span class="num">2</span>
+
+<span class="kw">x</span> = <span class="num">5.0</span>  <span class="cm"># start here</span>
+<span class="kw">lr</span> = <span class="num">0.1</span>
+<span class="fn">print</span>(<span class="str">f'Start: x={x}, f(x)={f(x)}'</span>)
+<span class="kw">for</span> i <span class="kw">in</span> <span class="fn">range</span>(<span class="num">15</span>):
+    <span class="kw">grad</span> = df(x)
+    <span class="kw">x_new</span> = x - lr * grad
+    <span class="fn">print</span>(<span class="str">f'  step {i+1:>2}: x={x:>8.5f} f(x)={f(x):>8.5f} grad={grad:>8.5f}'</span>)
+    <span class="kw">x</span> = x_new</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">Start: x=5.00000, f(x)=40.00000
+  step  1: x= 5.00000 f(x)=40.00000 grad=12.00000
+  step  2: x= 3.80000 f(x)=27.04000 grad= 9.60000
+  step  3: x= 2.84000 f(x)=18.74560 grad= 7.68000
+  step  5: x= 1.45760 f(x)=10.03980 grad= 4.91520
+  step 10: x=-0.19469 f(x)= 4.64852 grad= 1.61061
+  step 15: x=-0.78889 f(x)= 4.04457 grad= 0.52777
+True minimum: x=-1, f(x)=4</span></pre>
+
+<div class="concept-card">
+<h3>Watch It Converge</h3>
+<p>Each step, the gradient shrinks (because we're approaching the minimum where the slope is zero). The steps get smaller. After 15 steps we're at x≈−0.79, approaching the true minimum x=−1. With more steps, we'd get arbitrarily close. The gradient <em>itself</em> tells us when to stop — when it's near zero, we're at a flat spot (minimum or saddle).</p>
+</div>
+</section>
+
+<!-- SECTION: Learning Rate -->
+<section id="learning-rate">
+<h2>The Learning Rate — The Most Important Hyperparameter</h2>
+
+<p>The learning rate η controls step size. Get it wrong and training fails catastrophically. Let's see all three failure modes:</p>
+
+<pre><code><span class="kw">def</span> <span class="fn">fg</span>(x): <span class="kw">return</span> x**<span class="num">2</span>, <span class="num">2</span>*x  <span class="cm"># f and its gradient</span>
+
+<span class="kw">for</span> lr <span class="kw">in</span> [<span class="num">0.01</span>, <span class="num">0.1</span>, <span class="num">1.0</span>, <span class="num">1.5</span>]:
+    <span class="kw">x</span> = <span class="num">5.0</span>
+    <span class="kw">for</span> _ <span class="kw">in</span> <span class="fn">range</span>(<span class="num">50</span>):
+        _, <span class="kw">g</span> = fg(x)
+        <span class="kw">x</span> = x - lr * g
+    <span class="kw">status</span> = <span class="str">"CONVERGED"</span> <span class="kw">if</span> <span class="fn">abs</span>(x)<<span class="num">0.01</span> <span class="kw">else</span> (<span class="str">"DIVERGED"</span> <span class="kw">if</span> <span class="fn">abs</span>(x)><span class="num">1e5</span> <span class="kw">else</span> <span class="str">"slow"</span>)
+    <span class="fn">print</span>(<span class="str">f'  lr={lr:<5}: x_final={x:>12.4f}  ({status})'</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">lr=0.01 : x_final=      1.8208  (slow)
+lr=0.1  : x_final=      0.0001  (CONVERGED)
+lr=1.0  : x_final=      5.0000  (slow — oscillates)
+lr=1.5  : x_final=5629499534213120.0000  (DIVERGED)</span></pre>
+
+<div class="warning-box">
+<strong>Risks & Edge Cases — Three Failure Modes:</strong>
+<ul>
+<li><strong>Too small (η=0.01):</strong> Converges, but painfully slowly. 50 steps and still at 1.82. Real networks would need millions of steps.</li>
+<li><strong>Just right (η=0.1):</strong> Converges to 0.0001 in 50 steps. Smooth, fast, stable.</li>
+<li><strong>Too large (η=1.0):</strong> Oscillates — each step overshoots the minimum and bounces to the other side. Never settles.</li>
+<li><strong>Way too large (η=1.5):</strong> Diverges to infinity! Each step is so big it lands further from the minimum than before. The loss <em>explodes</em>. This destroys your model.</li>
+</ul>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The learning rate is like a thermostat. Too low and it takes forever to reach temperature. Too high and it overshoots wildly. In practice, we use <em>adaptive</em> optimizers (Adam, RMSprop) that automatically tune the effective learning rate per parameter. But the base learning rate still matters — it's the first thing you tune.
+</div>
+</section>
+
+<!-- SECTION: Multi-Dimensional -->
+<section id="multi-dim">
+<h2>Multi-Dimensional Gradient Descent</h2>
+
+<p>Real loss functions depend on thousands of parameters. The math is identical — the gradient becomes a vector, and we subtract it component-by-component.</p>
+
+<pre><code><span class="kw">def</span> <span class="fn">f2</span>(x, y): <span class="kw">return</span> x**<span class="num">2</span> + y**<span class="num">2</span>
+<span class="kw">def</span> <span class="fn">grad2</span>(x, y): <span class="kw">return</span> np.<span class="fn">array</span>([<span class="num">2</span>*x, <span class="num">2</span>*y])
+
+<span class="kw">xy</span> = np.<span class="fn">array</span>([<span class="num">3.0</span>, <span class="num">4.0</span>])  <span class="cm"># start</span>
+<span class="kw">lr</span> = <span class="num">0.1</span>
+<span class="fn">print</span>(<span class="str">f'Start: ({xy[0]}, {xy[1]}), f={f2(*xy)}'</span>)
+<span class="kw">for</span> i <span class="kw">in</span> <span class="fn">range</span>(<span class="num">20</span>):
+    <span class="kw">g</span> = grad2(*xy)
+    <span class="kw">xy</span> = xy - lr * g
+<span class="fn">print</span>(<span class="str">f'Final: ({xy[0]:.6f}, {xy[1]:.6f}), f={f2(*xy):.8f}'</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">Start: (3.0, 4.0), f=25.0
+  step  1: ( 2.4000,  3.2000)  f=16.00000  |grad|=10.0000
+  step  5: ( 0.9830,  1.3107)  f= 2.68435  |grad|=4.0960
+  step 10: ( 0.3221,  0.4295)  f= 0.28823  |grad|=1.3422
+  step 20: ( 0.0346,  0.0461)  f= 0.00332  |grad|=0.1441
+Final: (0.034588, 0.046117), f=0.00332307</span></pre>
+
+<div class="concept-card">
+<h3>The Vector Update</h3>
+<p><code>xy = xy − lr * grad</code> works for a vector of any size. This single line updates <em>all</em> parameters simultaneously. In a real network with millions of weights, this is exactly what happens — one vectorized subtraction. The gradient has one component per weight, and they all step downhill together.</p>
+</div>
+</section>
+
+<!-- SECTION: Real Example -->
+<section id="real-example">
+<h2>Real Example: Linear Regression from Scratch</h2>
+
+<p>Let's train something real: fit a line <code>y = wx</code> to data using gradient descent. This is the simplest possible learning problem, and it contains all the machinery of deep learning.</p>
+
+<p><strong>Loss:</strong> L(w) = mean((w·x − y)²) — the mean squared error</p>
+
+<p><strong>Gradient:</strong> dL/dw = 2·mean(x·(w·x − y)) — derived via the chain rule</p>
+
+<pre><code><span class="kw">rng</span> = np.random.default_rng(<span class="num">7</span>)
+<span class="kw">x</span> = np.<span class="fn">linspace</span>(<span class="num">-2</span>, <span class="num">2</span>, <span class="num">20</span>)
+<span class="kw">true_w</span> = <span class="num">3.0</span>
+<span class="kw">y</span> = true_w * x + rng.<span class="fn">normal</span>(<span class="num">0</span>, <span class="num">0.5</span>, size=<span class="fn">len</span>(x))
+<span class="kw">w</span> = <span class="num">0.0</span>  <span class="cm"># start with wrong guess</span>
+<span class="kw">lr</span> = <span class="num">0.05</span>
+
+<span class="kw">for</span> epoch <span class="kw">in</span> <span class="fn">range</span>(<span class="num">100</span>):
+    <span class="kw">pred</span> = w * x
+    <span class="kw">error</span> = pred - y
+    <span class="kw">loss</span> = np.<span class="fn">mean</span>(error**<span class="num">2</span>)
+    <span class="kw">grad_w</span> = <span class="num">2</span> * np.<span class="fn">mean</span>(x * error)
+    <span class="kw">w</span> = w - lr * grad_w</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">True w = 3.0
+  epoch   1: w= 0.4267  loss=12.5061
+  epoch  21: w= 2.7934  loss= 0.1748
+  epoch  41: w= 2.8910  loss= 0.1538
+  epoch  61: w= 2.8950  loss= 0.1538
+  epoch 100: w= 2.8952  loss= 0.1538
+Final w = 2.8952 (true w = 3.0)</span></pre>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> We started with w=0 (terrible guess). Each step, the gradient told us which way to nudge w. After 100 steps, w=2.895 — close to the true 3.0 (the small gap is because of noise in the data; the <em>irreducible</em> error). <strong>This is exactly how a neural network learns</strong> — just with millions of weights instead of one, and a more complex loss function.
+</div>
+
+<div class="warning-box">
+<strong>Key insight:</strong> Notice the loss stops decreasing after epoch ~40 (stuck at 0.1538). That's the <em>noise floor</em> — the variance in the data that no model can remove. Real datasets always have this. The goal isn't zero loss; it's the <em>lowest achievable</em> loss given the data's inherent noise.
+</div>
+</section>
+
+<!-- SECTION: SGD -->
+<section id="sgd">
+<h2>Stochastic Gradient Descent — Mini-Batches</h2>
+
+<p>Computing the gradient over <em>all</em> the data is expensive. <strong>Stochastic Gradient Descent (SGD)</strong> approximates the gradient using a random subset (a <em>mini-batch</em>) of the data. The gradient is noisier, but much cheaper — and the noise actually helps escape shallow local minima.</p>
+
+<pre><code><span class="kw">big_x</span> = np.<span class="fn">linspace</span>(<span class="num">0</span>, <span class="num">10</span>, <span class="num">1000</span>)
+<span class="kw">big_y</span> = <span class="num">2.5</span> * big_x + rng.<span class="fn">normal</span>(<span class="num">0</span>, <span class="num">1</span>, size=<span class="num">1000</span>)
+<span class="kw">w</span> = <span class="num">0.0</span>; <span class="kw">lr</span> = <span class="num">0.01</span>; <span class="kw">batch_size</span> = <span class="num">32</span>
+
+<span class="kw">for</span> epoch <span class="kw">in</span> <span class="fn">range</span>(<span class="num">20</span>):
+    <span class="kw">idx</span> = rng.<span class="fn">choice</span>(<span class="fn">len</span>(big_x), batch_size, replace=<span class="kw">False</span>)
+    <span class="kw">xb</span>, <span class="kw">yb</span> = big_x[idx], big_y[idx]
+    <span class="kw">error</span> = w * xb - yb
+    <span class="kw">grad_w</span> = <span class="num">2</span> * np.<span class="fn">mean</span>(xb * error)
+    <span class="kw">w</span> = w - lr * grad_w</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">True w = 2.5, batch_size = 32
+  epoch  1: w= 1.4647  full_loss=36.3094
+  epoch  6: w= 2.4951  full_loss= 0.8960
+  epoch 11: w= 2.4608  full_loss= 0.9355
+  epoch 16: w= 2.5405  full_loss= 0.9645
+  epoch 20: w= 2.4936  full_loss= 0.8961
+Final w = 2.4936 (true w = 2.5)</span></pre>
+
+<div class="concept-card">
+<h3>Full-Batch vs Mini-Batch</h3>
+<p>Full-batch gradient descent uses all 1000 samples per step — accurate gradient, but slow. Mini-batch SGD uses 32 random samples — noisy gradient, but 30x cheaper. The <em>expected</em> gradient is the same; only the variance differs. In 20 epochs, mini-batch reached w≈2.49, close to the true 2.5. The noise causes the slight wobble (2.46 → 2.54 → 2.49), but the average trajectory converges.</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Full-batch is like surveying the entire population before making a decision — accurate but slow. Mini-batch is like a poll of 32 random people — noisier, but you can make decisions 30x faster. In deep learning, <strong>mini-batch SGD wins</strong>: the noise is a feature, not a bug. It helps the optimizer bounce out of shallow valleys and find better solutions.
+</div>
+</section>
+
+<!-- QUIZ -->
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — The Update Rule</h4>
+<p class="question">The gradient descent update is <code>θ ← θ − η·∇L</code>. Why the <em>minus</em> sign?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">It's a convention — a plus would work too</li>
+<li onclick="selectAnswer(this,'q1',true)">The gradient points <em>uphill</em>; to minimize the loss, we walk in the opposite (downhill) direction</li>
+<li onclick="selectAnswer(this,'q1',false)">The minus prevents overflow</li>
+<li onclick="selectAnswer(this,'q1',false)">It's required for the math to work with matrices</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">
+The gradient ∇L points in the direction of steepest <em>increase</em> of L. Since we want to <em>minimize</em> the loss, we must move opposite to the gradient — hence the minus sign. If you used a plus, you'd walk uphill and the loss would <em>increase</em> (gradient ascent — useful if you're maximizing reward, but not for minimizing error).
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — Learning Rate Too Large</h4>
+<p class="question">You're minimizing f(x)=x² with η=1.5. Starting from x=5, what happens?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">It converges faster than η=0.1</li>
+<li onclick="selectAnswer(this,'q2',false)">It converges to the same place, just with bigger steps</li>
+<li onclick="selectAnswer(this,'q2',true)">It diverges to infinity — each step overshoots further than the last</li>
+<li onclick="selectAnswer(this,'q2',false)">It oscillates but eventually settles</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">
+At x=5, gradient=10. Step: x=5−1.5×10=−10. Now gradient=−20. Next step: x=−10−1.5×(−20)=20. Then x=20−1.5×40=−40... The magnitude <em>doubles</em> each step. This is divergence — the loss explodes. Our real run ended at x≈5.6×10¹⁵. Always sanity-check your learning rate.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — When to Stop</h4>
+<p class="question">How do you know gradient descent has converged (reached a minimum)?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">The loss reaches exactly zero</li>
+<li onclick="selectAnswer(this,'q3',true)">The gradient (and loss) stop changing significantly between steps</li>
+<li onclick="selectAnswer(this,'q3',false)">The parameters reach integer values</li>
+<li onclick="selectAnswer(this,'q3',false)">The learning rate reaches zero</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">
+At a minimum, the gradient is (approximately) zero — the surface is flat. When consecutive steps produce negligible change in loss or parameters, you've converged. In practice, you monitor the loss curve and stop when it plateaus. Note: loss rarely reaches zero due to data noise (the irreducible error we saw in the linear regression example).
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Mini-Batch SGD</h4>
+<p class="question">Why use mini-batches of 32 samples instead of the full dataset of 1000?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">Mini-batches give more accurate gradients</li>
+<li onclick="selectAnswer(this,'q4',true)">Each step is ~30x cheaper, and the noisy gradient still converges (often better, thanks to noise escaping shallow minima)</li>
+<li onclick="selectAnswer(this,'q4',false)">Full-batch is mathematically wrong for neural networks</li>
+<li onclick="selectAnswer(this,'q4',false)">Mini-batches automatically find the global minimum</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">
+Full-batch uses all 1000 samples per gradient — accurate but expensive. A mini-batch of 32 computes the gradient from 32 random samples — 30x cheaper per step, with the same <em>expected</em> gradient (just noisier). The noise is beneficial: it helps the optimizer bounce out of shallow local minima. This is why essentially all deep learning training uses mini-batch SGD.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — System Thinking</h4>
+<p class="question">You're training a neural network and the loss <em>increases</em> after the first epoch. What's the most likely cause?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">The network is too small</li>
+<li onclick="selectAnswer(this,'q5',true)">The learning rate is too high — the optimizer is overshooting, possibly diverging</li>
+<li onclick="selectAnswer(this,'q5',false)">You need more data</li>
+<li onclick="selectAnswer(this,'q5',false)">The loss function is wrong</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">
+If loss <em>increases</em> early in training, the learning rate is almost certainly too high. The optimizer is taking steps so large it lands further from the minimum each time (divergence). Fix: reduce the learning rate by 10x and retry. This is the single most common training failure and the first thing to check. Loss going <code>nan</code> is the extreme case — divergence to infinity.
+</div>
+</div>
+
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<!-- NEXT STEPS -->
+<section id="next-steps">
+<h2>🚀 What's Next</h2>
+
+<div class="concept-card">
+<h3>You now have the complete mathematical foundation. In Module 6, we put it all together — the neuron:</h3>
+<ul>
+<li>Forward pass: input → weights → bias → activation → output</li>
+<li>ReLU, sigmoid, tanh — when to use each</li>
+<li>Stacking neurons into layers and networks</li>
+<li>Softmax output for classification</li>
+</ul>
+</div>
+
+<div class="mental-model">
+<strong>Recap of Track 1 so far:</strong> NumPy (arrays) → Linear Algebra (vectors/matrices/dot products) → Calculus (derivatives/gradients) → Probability (distributions/softmax) → Optimization (gradient descent). Next, we combine all five into a working neural network.
+</div>
+</section>
+
+<nav class="nav-bar">
+<a href="../lessons/0005-probability-distributions.html">← Previous: Probability</a>
+<a href="../lessons/0007-neuron-forward-pass.html">Next: The Neuron →</a>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

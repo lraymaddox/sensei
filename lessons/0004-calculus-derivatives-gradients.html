@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0004: Calculus — Derivatives & Gradients</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+
+<h1>📚 Module 3, Lesson 0004: Calculus — Derivatives & Gradients</h1>
+<p><em>The math of change. Derivatives tell us how to adjust weights to reduce error — this is literally how neural networks learn.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> A derivative is a <em>slope</em>. Stand on a hillside. The slope tells you which way is downhill. The gradient is a compass that points uphill in every direction at once — and neural networks walk <em>downhill</em> by following the negative gradient.
+</div>
+
+<nav class="nav-bar">
+<a href="#derivatives">Derivatives</a>
+<a href="#power-rule">Power Rule</a>
+<a href="#partials">Partial Derivatives</a>
+<a href="#gradient">The Gradient</a>
+<a href="#chain-rule">Chain Rule</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<!-- SECTION: Derivatives -->
+<section id="derivatives">
+<h2>Derivatives — The Slope at a Point</h2>
+
+<p>The derivative measures <em>instantaneous rate of change</em> — the slope of the tangent line at a single point. If you're at position x on a curve, the derivative tells you whether the curve goes up or down as you move.</p>
+
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Name</th><th>Meaning</th></tr>
+<tr><td>f(x)</td><td>function</td><td>A rule mapping input x to output f(x)</td></tr>
+<tr><td>f′(x) or df/dx</td><td>derivative</td><td>The slope of f at point x — how fast f changes</td></tr>
+<tr><td>∂f/∂x</td><td>partial derivative</td><td>Slope of f with respect to one variable, holding others fixed</td></tr>
+<tr><td>∇f (nabla)</td><td>gradient</td><td>Vector of all partial derivatives — points uphill</td></tr>
+<tr><td>h or Δx</td><td>tiny step</td><td>A small change in x used to approximate the derivative</td></tr>
+</table>
+
+<p><strong>Formula (definition):</strong> f′(x) = lim[h→0] (f(x+h) − f(x−h)) / (2h)</p>
+
+<p><strong>5-step math protocol:</strong></p>
+<ol>
+<li><strong>Symbol table:</strong> f′ = derivative, lim = limit (approach but never reach), h = infinitesimal step, →0 = approaches zero</li>
+<li><strong>Plain English:</strong> Slope = rise/run. Measure the change in f for a tiny step h in x. As h shrinks toward zero, this ratio converges to the true slope.</li>
+<li><strong>Derivation:</strong> "Rise" is f(x+h)−f(x−h). "Run" is 2h (we stepped both directions). Divide. As h→0, we get the exact tangent slope.</li>
+<li><strong>Numerical example:</strong> For f(x)=x² at x=3: f′(x)=2x=6. Numerically with h=0.001: (3.001²−2.999²)/0.002 = 6.0000.</li>
+<li><strong>Intuition:</strong> The derivative is a speedometer for the function — how fast f changes right <em>here</em>.</li>
+</ol>
+
+<pre><code><span class="kw">import</span> numpy <span class="kw">as</span> np
+
+<span class="kw">def</span> <span class="fn">f</span>(x):
+    <span class="kw">return</span> x ** <span class="num">2</span>
+
+<span class="cm"># Analytic derivative: f'(x) = 2x, so f'(3) = 6</span>
+<span class="fn">print</span>(<span class="str">"Numerical derivative of f(x) = x^2 at x=3 (true=6):"</span>)
+<span class="kw">for</span> h <span class="kw">in</span> [<span class="num">0.1</span>, <span class="num">0.01</span>, <span class="num">0.001</span>, <span class="num">0.0001</span>]:
+    <span class="kw">deriv</span> = (f(<span class="num">3</span> + h) - f(<span class="num">3</span> - h)) / (<span class="num">2</span> * h)
+    <span class="fn">print</span>(<span class="str">f'  h={h:<8} -> f\'(3) = {deriv:.6f}'</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">Numerical derivative of f(x) = x^2 at x=3 (true=6):
+  h=0.1      -> f'(3) = 6.000000
+  h=0.01     -> f'(3) = 6.000000
+  h=0.001    -> f'(3) = 6.000000
+  h=0.0001   -> f'(3) = 6.000000</span></pre>
+
+<div class="concept-card">
+<h3>Why This Matters for ML</h3>
+<p>We just computed a derivative <em>numerically</em> — by probing the function. This is called "finite differences." Neural networks don't do this (too slow). Instead, they use the <strong>chain rule</strong> to compute exact derivatives analytically in one backward pass. But the <em>idea</em> is the same: "how much does the loss change if I wiggle this weight?"</p>
+</div>
+</section>
+
+<!-- SECTION: Power Rule -->
+<section id="power-rule">
+<h2>The Power Rule — Differentiating Polynomials</h2>
+
+<p>Most derivatives in neural networks reduce to a few rules. The most common is the <strong>power rule</strong>:</p>
+
+<p><strong>Formula:</strong> If f(x) = xⁿ, then f′(x) = n·xⁿ⁻¹</p>
+
+<p><strong>5-step protocol:</strong></p>
+<ol>
+<li><strong>Symbol:</strong> n = exponent (a constant)</li>
+<li><strong>Plain English:</strong> Bring the exponent down front, subtract 1 from the exponent.</li>
+<li><strong>Derivation:</strong> x³ → 3·x². The 3 came down; the exponent 3 became 2.</li>
+<li><strong>Example:</strong> f(x)=x³ at x=2: f′(2)=3·2²=12.</li>
+<li><strong>Intuition:</strong> The derivative "demotes" the power by one level and scales by the old power.</li>
+</ol>
+
+<pre><code><span class="kw">import</span> sympy
+<span class="kw">x</span> = sympy.Symbol(<span class="str">'x'</span>)
+<span class="kw">for</span> expr_str, expr <span class="kw">in</span> [(<span class="str">"x^2"</span>, x**<span class="num">2</span>), (<span class="str">"x^3"</span>, x**<span class="num">3</span>),
+                       (<span class="str">"3x^2+2x+1"</span>, <span class="num">3</span>*x**<span class="num">2</span>+<span class="num">2</span>*x+<span class="num">1</span>),
+                       (<span class="str">"sin(x)"</span>, sympy.sin(x)), (<span class="str">"e^x"</span>, sympy.exp(x))]:
+    <span class="kw">d</span> = sympy.diff(expr, x)
+    <span class="fn">print</span>(<span class="str">f'  d/dx({expr_str}) = {d}'</span>)</code></pre>
+
+<p><strong>Real output (symbolic, via sympy):</strong></p>
+<pre><span class="cm">d/dx(x^2) = 2*x
+d/dx(x^3) = 3*x**2
+d/dx(3x^2+2x+1) = 6*x + 2
+d/dx(sin(x)) = cos(x)
+d/dx(e^x) = exp(x)</span></pre>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The derivative of <code>e^x</code> is itself (<code>e^x</code>). That's why <code>e</code> is special — it's the "fixed point" of differentiation. This property makes exponentials appear everywhere in ML: softmax uses <code>e^x</code>, the normal distribution uses <code>e^(-x²)</code>. The exponential is calculus-friendly.
+</div>
+</section>
+
+<!-- SECTION: Partials -->
+<section id="partials">
+<h2>Partial Derivatives — One Variable at a Time</h2>
+
+<p>Neural network loss depends on <em>thousands</em> of weights. A <strong>partial derivative</strong> measures how the loss changes when you wiggle <em>one</em> weight, holding all others fixed. The symbol ∂ (curly d) means "partial."</p>
+
+<p><strong>Formula:</strong> ∂f/∂x = rate of change of f as x changes, with all other variables held constant</p>
+
+<pre><code><span class="cm"># f(x, y) = x^2 * y</span>
+<span class="kw">def</span> <span class="fn">fxy</span>(x, y): <span class="kw">return</span> x**<span class="num">2</span> * y
+
+<span class="kw">x0</span>, <span class="kw">y0</span> = <span class="num">3.0</span>, <span class="num">4.0</span>
+<span class="cm"># Analytic: df/dx = 2xy, df/dy = x^2</span>
+<span class="fn">print</span>(<span class="str">f'df/dx = 2*x*y = {2*x0*y0}'</span>)
+<span class="fn">print</span>(<span class="str">f'df/dy = x^2 = {x0**2}'</span>)
+
+<span class="cm"># Numerical verification</span>
+<span class="kw">h</span> = <span class="num">1e-5</span>
+<span class="kw">dfdx</span> = (fxy(x0+h, y0) - fxy(x0-h, y0)) / (<span class="num">2</span>*h)
+<span class="kw">dfdy</span> = (fxy(x0, y0+h) - fxy(x0, y0-h)) / (<span class="num">2</span>*h)
+<span class="fn">print</span>(<span class="str">f'numerical df/dx = {dfdx:.4f}'</span>)
+<span class="fn">print</span>(<span class="str">f'numerical df/dy = {dfdy:.4f}'</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">At (x,y) = (3.0, 4.0):
+  df/dx = 2*x*y = 24.0
+  df/dy = x^2 = 9.0
+  numerical df/dx = 24.0000
+  numerical df/dy = 9.0000</span></pre>
+
+<div class="warning-box">
+<strong>Key insight:</strong> The partial derivative <code>∂f/∂x = 24</code> means: "if I increase x by 0.01, f increases by about 0.24 (holding y fixed)." This linear approximation is only accurate for small steps — which is exactly why gradient descent uses small learning rates.
+</div>
+</section>
+
+<!-- SECTION: Gradient -->
+<section id="gradient">
+<h2>The Gradient — A Compass Pointing Uphill</h2>
+
+<p>Stack all partial derivatives into a vector, and you get the <strong>gradient</strong> — denoted ∇f (nabla). This is the central object of optimization.</p>
+
+<p><strong>Formula:</strong> ∇f = (∂f/∂x, ∂f/∂y, …) — a vector with one component per variable</p>
+
+<p><strong>5-step protocol:</strong></p>
+<ol>
+<li><strong>Symbol:</strong> ∇ (nabla) = "gradient operator," ∂ = partial derivative</li>
+<li><strong>Plain English:</strong> The gradient is a vector pointing in the direction of steepest <em>ascent</em> (uphill). Its magnitude is the slope's steepness.</li>
+<li><strong>Derivation:</strong> For f(x,y)=x²y: ∇f = (2xy, x²). At (3,4): ∇f = (24, 9).</li>
+<li><strong>Numerical example:</strong> At (3,4), ∇f=(24,9). Magnitude = √(576+81) = √657 ≈ 25.63.</li>
+<li><strong>Intuition:</strong> To <em>decrease</em> f (which is what we want for loss), walk in the <em>negative</em> gradient direction: (−24, −9).</li>
+</ol>
+
+<pre><code><span class="kw">x0</span>, <span class="kw">y0</span> = <span class="num">3.0</span>, <span class="num">4.0</span>
+<span class="kw">grad</span> = np.<span class="fn">array</span>([<span class="num">2</span>*x0*y0, x0**<span class="num">2</span>])  <span class="cm"># (24, 9)</span>
+<span class="fn">print</span>(<span class="str">f'grad f at (3,4) = {grad}'</span>)
+<span class="fn">print</span>(<span class="str">f'magnitude = {np.linalg.norm(grad):.4f}'</span>)
+
+<span class="cm"># Verify: stepping uphill increases f</span>
+<span class="kw">step</span> = <span class="num">0.01</span>
+<span class="kw">gnorm</span> = np.linalg.norm(grad)
+<span class="kw">direction</span> = grad / gnorm          <span class="cm"># unit vector uphill</span>
+<span class="kw">x1</span>, <span class="kw">y1</span> = x0 + step*direction[<span class="num">0</span>], y0 + step*direction[<span class="num">1</span>]
+<span class="fn">print</span>(<span class="str">f'f(3,4) = {x0**2*y0}'</span>)
+<span class="fn">print</span>(<span class="str">f'f({x1:.3f},{y1:.3f}) = {x1**2*y1:.4f} (increased!)'</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">grad f at (3,4) = [24.  9.]
+magnitude = 25.6320
+
+f(3,4) = 36
+f(3.0094,4.0035) = 36.2569 (increased!)</span></pre>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> You're blindfolded on a hillside. You can only feel the slope under each foot. The gradient is the combined "lean" — it tells you the single direction that goes up fastest. To get <em>down</em> (minimize loss), you face the opposite way and take a step. Repeat. That's gradient descent — the engine of all neural network training.
+</div>
+</section>
+
+<!-- SECTION: Chain Rule -->
+<section id="chain-rule">
+<h2>The Chain Rule — The Engine of Backpropagation</h2>
+
+<p>Neural networks are <strong>chains of functions</strong>: input → matmul → add bias → activation → loss. The chain rule tells us how to differentiate a composition of functions. This is the single most important theorem for deep learning.</p>
+
+<p><strong>Formula:</strong> If f(x) = g(h(x)), then f′(x) = g′(h(x)) · h′(x)</p>
+
+<p><strong>5-step protocol:</strong></p>
+<ol>
+<li><strong>Symbol:</strong> g, h = functions; g′, h′ = their derivatives; · = multiplication</li>
+<li><strong>Plain English:</strong> The derivative of a composition is the product of the individual derivatives, evaluated at the right points.</li>
+<li><strong>Derivation:</strong> "To differentiate a chain, multiply the links." f′ = (derivative of outer) × (derivative of inner).</li>
+<li><strong>Numerical example:</strong> f(x) = (x²+1)³. Let u=x²+1, so f=u³. f′ = 3u² · 2x = 6x(x²+1)². At x=2: f′ = 6·2·25 = 300.</li>
+<li><strong>Intuition:</strong> Each function "passes back" its local derivative. In a network, the loss signal flows backward through the chain — this is backpropagation.</li>
+</ol>
+
+<pre><code><span class="kw">def</span> <span class="fn">chain</span>(x): <span class="kw">return</span> (x**<span class="num">2</span> + <span class="num">1</span>)**<span class="num">3</span>
+
+<span class="cm"># Let u = x^2 + 1, so f = u^3</span>
+<span class="cm"># df/du = 3u^2,  du/dx = 2x</span>
+<span class="cm"># df/dx = 3u^2 * 2x = 6x(x^2+1)^2</span>
+<span class="kw">x0</span> = <span class="num">2.0</span>
+<span class="kw">u0</span> = x0**<span class="num">2</span> + <span class="num">1</span>
+<span class="kw">analytic</span> = <span class="num">6</span> * x0 * (x0**<span class="num">2</span> + <span class="num">1</span>)**<span class="num">2</span>
+<span class="fn">print</span>(<span class="str">f'At x={x0}: u={u0}, df/dx = {analytic}'</span>)
+
+<span class="cm"># Numerical check</span>
+<span class="kw">h</span> = <span class="num">1e-5</span>
+<span class="kw">num</span> = (chain(x0+h) - chain(x0-h))/(<span class="num">2</span>*h)
+<span class="fn">print</span>(<span class="str">f'Numerical: {num:.4f}'</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">At x=2.0: u=5.0, df/dx = 300.0
+Numerical: 300.0000</span></pre>
+
+<div class="concept-card">
+<h3>Why This Is the Most Important Formula in Deep Learning</h3>
+<p>Every neural network is a chain: <code>output = loss(activation(matmul(input, W) + b))</code>. To learn, we need <code>d(loss)/d(W)</code> — how much does each weight affect the final loss? The chain rule says: multiply the local derivatives backward through the chain. This backward pass is called <strong>backpropagation</strong>, and it's what we'll build in Lessons 0008-0009.</p>
+</div>
+
+<div class="warning-box">
+<strong>Risks & Edge Cases:</strong>
+<ul>
+<li><strong>Vanishing gradients:</strong> If each link's derivative is less than 1, multiplying many of them shrinks toward zero. The signal dies. This plagued early deep networks until ReLU and residual connections fixed it.</li>
+<li><strong>Exploding gradients:</strong> If derivatives are greater than 1, the product grows exponentially. Gradient clipping and careful initialization help.</li>
+<li><strong>Numerical instability:</strong> Computing derivatives numerically (finite differences) accumulates floating-point error. This is why we use analytic gradients via the chain rule instead.</li>
+</ul>
+</div>
+</section>
+
+<!-- QUIZ -->
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — Derivative Meaning</h4>
+<p class="question">The derivative f′(3) = 6 for f(x) = x². What does the value 6 tell you?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">The function value at x=3 is 6</li>
+<li onclick="selectAnswer(this,'q1',true)">At x=3, the function is increasing at a rate of 6 units of f per 1 unit of x</li>
+<li onclick="selectAnswer(this,'q1',false)">The area under the curve from 0 to 3 is 6</li>
+<li onclick="selectAnswer(this,'q1',false)">The function reaches its maximum at x=6</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">
+The derivative is the <em>slope</em> — the rate of change. f′(3)=6 means: if you increase x by a tiny amount, f increases by 6 times that amount. Concretely, f(3.01) ≈ f(3) + 6×0.01 = 9 + 0.06 = 9.06. The derivative is a local linear approximation of the function.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — Power Rule</h4>
+<p class="question">Using the power rule, what is the derivative of f(x) = x⁵?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">x⁴</li>
+<li onclick="selectAnswer(this,'q2',false)">5x⁴⁻¹ = 5x³ (common mistake)</li>
+<li onclick="selectAnswer(this,'q2',true)">5x⁴</li>
+<li onclick="selectAnswer(this,'q2',false)">x⁵/5</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">
+Power rule: bring the exponent down, subtract 1. f(x)=x⁵ → f′(x)=5x⁴. The 5 comes down as a multiplier; the exponent 5 becomes 4. A common error is subtracting 1 from the coefficient too (getting 5x³). Only the exponent decreases.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — Gradient Direction</h4>
+<p class="question">The gradient ∇f at a point points in which direction?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">Toward the nearest minimum</li>
+<li onclick="selectAnswer(this,'q3',false)">In a random direction — it's just a vector</li>
+<li onclick="selectAnswer(this,'q3',true)">In the direction of steepest <em>increase</em> (uphill)</li>
+<li onclick="selectAnswer(this,'q3',false)">Horizontally, along the contour line</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">
+The gradient points <em>uphill</em> — toward increasing f. This is why gradient <em>descent</em> uses the <strong>negative</strong> gradient: we want to <em>decrease</em> the loss, so we walk opposite to ∇f. The gradient is a local compass, not a global one — it points uphill from <em>here</em>, not toward the global minimum.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Chain Rule</h4>
+<p class="question">f(x) = (x² + 1)³. Using the chain rule, what is f′(x)?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">3(x² + 1)²</li>
+<li onclick="selectAnswer(this,'q4',false)">2x(x² + 1)²</li>
+<li onclick="selectAnswer(this,'q4',true)">6x(x² + 1)²</li>
+<li onclick="selectAnswer(this,'q4',false)">3(2x)² = 12x²</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">
+Let u = x²+1, so f = u³. Chain rule: f′ = (df/du)·(du/dx) = 3u² · 2x = 6x(x²+1)². We multiply the derivative of the outer function (3u²) by the derivative of the inner function (2x). At x=2: 6·2·25 = 300, verified numerically.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — System Thinking</h4>
+<p class="question">A neural network computes: z = W·x + b, a = ReLU(z), L = (a−y)². To find dL/dW (how W affects loss), you need to:</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">Compute dL/dW directly — it's a single derivative</li>
+<li onclick="selectAnswer(this,'q5',true)">Multiply the chain: dL/da · da/dz · dz/dW — three local derivatives linked by the chain rule</li>
+<li onclick="selectAnswer(this,'q5',false)">Numerically perturb W and measure L — too slow for real networks</li>
+<li onclick="selectAnswer(this,'q5',false)">It's impossible — ReLU is not differentiable</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">
+This is exactly backpropagation. The network is a chain of functions. By the chain rule, dL/dW = dL/da × da/dz × dz/dW. Each factor is a <em>local</em> derivative — easy to compute. The magic of backprop is computing all these products efficiently in one backward sweep. (ReLU is differentiable almost everywhere; at z=0 we use a subgradient.)
+</div>
+</div>
+
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<!-- NEXT STEPS -->
+<section id="next-steps">
+<h2>🚀 What's Next</h2>
+
+<div class="concept-card">
+<h3>You now have the calculus foundation. Next (Module 4: Probability), you'll learn:</h3>
+<ul>
+<li>Probability as "fraction of outcomes" — and how simulations confirm theory</li>
+<li>Distributions: uniform, normal (Gaussian), Bernoulli</li>
+<li>Expected value and variance — the "average" and "spread"</li>
+<li>Softmax — converting neural network scores into probabilities</li>
+</ul>
+</div>
+</section>
+
+<nav class="nav-bar">
+<a href="../lessons/0003-linear-algebra-vectors-matrices.html">← Previous: Linear Algebra</a>
+<a href="../lessons/0005-probability-distributions.html">Next: Probability →</a>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

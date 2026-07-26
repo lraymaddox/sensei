@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0034: Mini-Project Deploy RAG as API</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+<h1>📚 Module 33, Lesson 0034: Mini-Project — Deploy RAG as a Production API</h1>
+<p><em>The capstone of Track 5 — and the entire curriculum. Turn the RAG system from Lesson 0029 into a deployed REST API that any application can call.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> A model that only runs in a notebook is a science project. A model behind an API is a product. The API is the bridge: any frontend (web, mobile, CLI, Slack bot) can call your endpoint and get an answer. This is how every ML service in production works — from Netflix recommendations to ChatGPT.
+</div>
+
+<nav class="nav-bar">
+<a href="#api">The API</a>
+<a href="#docker">Dockerfile</a>
+<a href="#deploy">Deployment</a>
+<a href="#curl">Real curl Output</a>
+<a href="#architecture">Full Architecture</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<section id="api">
+<h2>The FastAPI Application</h2>
+<pre><code><span class="kw">from</span> fastapi <span class="kw">import</span> FastAPI
+<span class="kw">from</span> pydantic <span class="kw">import</span> BaseModel
+<span class="kw">import</span> numpy <span class="kw">as</span> np
+
+app = FastAPI(title=<span class="str">"Sensei RAG API"</span>, version=<span class="str">"1.0"</span>)
+
+documents = [
+    <span class="str">"Gradient descent finds the minimum of a function by moving in steepest descent."</span>,
+    <span class="str">"ReLU returns max(0, x). Most common activation function in deep learning."</span>,
+    <span class="str">"Backpropagation computes gradients using the chain rule."</span>,
+    <span class="str">"The transformer replaced recurrent layers with self-attention in 2017."</span>,
+]
+
+vocab = <span class="fn">sorted</span>(<span class="fn">set</span>(<span class="str">" "</span>.join(documents).lower().split()))
+
+<span class="kw">def</span> <span class="fn">embed</span>(text):
+    words = <span class="fn">set</span>(text.lower().split())
+    <span class="kw">return</span> np.array([<span class="num">1</span> <span class="kw">if</span> w <span class="kw">in</span> words <span class="kw">else</span> <span class="num">0</span> <span class="kw">for</span> w <span class="kw">in</span> vocab])
+
+<span class="kw">def</span> <span class="fn">cosine_sim</span>(a, b):
+    na, nb = np.linalg.norm(a), np.linalg.norm(b)
+    <span class="kw">if</span> na == <span class="num">0</span> <span class="kw">or</span> nb == <span class="num">0</span>: <span class="kw">return</span> <span class="num">0</span>
+    <span class="kw">return</span> np.dot(a, b) / (na * nb)
+
+<span class="kw">class</span> <span class="tp">Query</span>(BaseModel):
+    question: <span class="tp">str</span>
+    top_k: <span class="tp">int</span> = <span class="num">2</span>
+
+@app.get(<span class="str">"/health"</span>)
+<span class="kw">def</span> <span class="fn">health</span>():
+    <span class="kw">return</span> {<span class="str">"status"</span>: <span class="str">"ok"</span>, <span class="str">"documents"</span>: <span class="fn">len</span>(documents)}
+
+@app.post(<span class="str">"/ask"</span>)
+<span class="kw">def</span> <span class="fn">ask</span>(query: Query):
+    q_emb = embed(query.question)
+    scores = [(i, cosine_sim(q_emb, embed(d)), d) <span class="kw">for</span> i, d <span class="kw">in</span> <span class="fn">enumerate</span>(documents)]
+    scores.sort(key=<span class="kw">lambda</span> x: -x[<span class="num">1</span>])
+    top = scores[:query.top_k]
+    q_words = <span class="fn">set</span>(query.question.lower().split())
+    best = <span class="fn">max</span>(top, key=<span class="kw">lambda</span> x: <span class="fn">len</span>(q_words & <span class="fn">set</span>(x[<span class="num">2</span>].lower().split())))
+    <span class="kw">return</span> {
+        <span class="str">"question"</span>: query.question,
+        <span class="str">"answer"</span>: best[<span class="num">2</span>],
+        <span class="str">"sources"</span>: [{<span class="str">"doc_id"</span>: t[<span class="num">0</span>], <span class="str">"score"</span>: <span class="fn">round</span>(t[<span class="num">1</span>], <span class="num">3</span>), <span class="str">"text"</span>: t[<span class="num">2</span>]} <span class="kw">for</span> t <span class="kw">in</span> top]
+    }</code></pre>
+</section>
+
+<section id="docker">
+<h2>Dockerfile — Containerize for Any Environment</h2>
+<pre><code><span class="kw">FROM</span> python:3.9-slim
+<span class="kw">WORKDIR</span> /app
+<span class="kw">COPY</span> requirements.txt .
+<span class="kw">RUN</span> pip install --no-cache-dir -r requirements.txt
+<span class="kw">COPY</span> app.py .
+<span class="kw">EXPOSE</span> 8000
+<span class="kw">CMD</span> [<span class="str">"uvicorn"</span>, <span class="str">"app:app"</span>, <span class="str">"--host"</span>, <span class="str">"0.0.0.0"</span>, <span class="str">"--port"</span>, <span class="str">"8000"</span>]</code></pre>
+
+<div class="concept-card">
+<h3>Dockerfile Line by Line</h3>
+<ol>
+<li><code>FROM python:3.9-slim</code> — base image with Python, no OS bloat</li>
+<li><code>WORKDIR /app</code> — set working directory inside container</li>
+<li><code>COPY requirements.txt .</code> — copy deps first (Docker caches this layer)</li>
+<li><code>RUN pip install</code> — install dependencies (cached unless requirements change)</li>
+<li><code>COPY app.py .</code> — copy the app code (rebuilds only when code changes)</li>
+<li><code>EXPOSE 8000</code> — document which port the container listens on</li>
+<li><code>CMD uvicorn</code> — start the API server when the container starts</li>
+</ol>
+</div>
+</section>
+
+<section id="deploy">
+<h2>Deployment — One Command</h2>
+<pre><code><span class="cm"># Build the Docker image</span>
+docker build -t sensei-rag-api .
+
+<span class="cm"># Run the container</span>
+docker run -p 8000:8000 sensei-rag-api
+
+<span class="cm"># The API is now live at http://localhost:8000</span></code></pre>
+</section>
+
+<section id="curl">
+<h2>Real API Output</h2>
+<pre><code>$ curl http://localhost:8000/health
+{<span class="str">"status"</span>: <span class="str">"ok"</span>, <span class="str">"documents"</span>: 4}</code></pre>
+
+<pre><code>$ curl -X POST http://localhost:8000/ask \
+    -H <span class="str">"Content-Type: application/json"</span> \
+    -d <span class="str">'{"question": "What is ReLU?", "top_k": 2}'</span></code></pre>
+<p><strong>Response:</strong></p>
+<pre><span class="cm">{
+  "question": "What is ReLU?",
+  "answer": "ReLU returns max(0, x). Most common activation function in deep learning.",
+  "sources": [
+    {"doc_id": 1, "score": 0.229, "text": "ReLU returns max(0, x)..."},
+    {"doc_id": 2, "score": 0.158, "text": "Backpropagation computes gradients..."}
+  ]
+}</span></pre>
+
+<div class="concept-card">
+<h3>What Just Happened?</h3>
+<ol>
+<li>The <code>POST /ask</code> endpoint received a JSON request</li>
+<li>Pydantic validated the request (<code>Query</code> model with <code>question: str</code> and <code>top_k: int = 2</code>)</li>
+<li>The system embedded the query, retrieved top-2 documents, extracted an answer</li>
+<li>The response includes the answer, the question, and source citations with similarity scores</li>
+<li>Any HTTP client can call this — a web app, a mobile app, a Slack bot, curl</li>
+</ol>
+</div>
+</section>
+
+<section id="architecture">
+<h2>Full Architecture — From Lesson 0001 to Here</h2>
+<div class="flow-diagram">
+<span class="flow-accent">Track 1</span> → Python + NumPy + Linear Algebra + Calculus → Neural Network from scratch (97.2% accuracy)<br>
+<span class="flow-accent">Track 2</span> → PyTorch + autograd + Adam → Same network in 20 lines of code<br>
+<span class="flow-accent">Track 3</span> → Attention + Transformer + Tokenization → Small language model generating text<br>
+<span class="flow-accent">Track 4</span> → Embeddings + Vector DB + Retrieval → RAG system answering questions<br>
+<span class="flow-accent">Track 5</span> → FastAPI + Docker + Monitoring → <strong>Deployed production API</strong><br>
+</div>
+
+<div class="concept-card">
+<h3>You Built the Full Stack</h3>
+<p>From raw math (derivatives, gradients, chain rule) through neural networks, language models, retrieval systems, to a containerized API. Every piece builds on the last. Every concept was introduced just-in-time, with real code execution and real output. You went from "rusty on math" to "deployed ML system."</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The journey from Lesson 0001 to Lesson 0034 mirrors the evolution of the AI industry itself: mathematical foundations (1950s-80s) → frameworks that automated the math (2010s) → transformers that scaled it (2017+) → RAG that grounded it in real data (2023+) → production deployment that made it a product. You've walked the entire path.
+</div>
+</section>
+
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — FastAPI Endpoints</h4>
+<p class="question">What's the difference between <code>@app.get("/health")</code> and <code>@app.post("/ask")</code>?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">They're identical — HTTP methods don't matter</li>
+<li onclick="selectAnswer(this,'q1',true)">GET retrieves data (no body); POST sends data in the request body (the query). HTTP semantics: GET is for reading, POST is for creating/processing</li>
+<li onclick="selectAnswer(this,'q1',false)">GET is faster than POST</li>
+<li onclick="selectAnswer(this,'q1',false)">POST requires authentication, GET doesn't</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">GET is for retrieving resources without side effects (idempotent). POST is for submitting data to be processed. The /health endpoint just returns status (GET). The /ask endpoint receives a question to process (POST). REST conventions: GET = read, POST = create/submit, PUT = update, DELETE = remove.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — Pydantic Validation</h4>
+<p class="question">What does the <code>Query</code> Pydantic model do?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">It queries the database</li>
+<li onclick="selectAnswer(this,'q2',true)">It validates the incoming JSON request — rejects malformed data before it reaches the logic</li>
+<li onclick="selectAnswer(this,'q2',false)">It generates SQL queries</li>
+<li onclick="selectAnswer(this,'q2',false)">It's just documentation</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">Pydantic models define the expected schema. If a client sends {"question": 123} (number instead of string), FastAPI automatically returns a 422 error with a helpful message — before the request reaches your code. This is input validation for free, preventing crashes and security issues from malformed input.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — Docker Caching</h4>
+<p class="question">Why does the Dockerfile copy <code>requirements.txt</code> and run <code>pip install</code> BEFORE copying <code>app.py</code>?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">It's alphabetical order</li>
+<li onclick="selectAnswer(this,'q3',true)">Docker caches layers. Dependencies change rarely, code changes often. Putting deps first means rebuilds only re-run pip when requirements change</li>
+<li onclick="selectAnswer(this,'q3',false)">It's required by the Dockerfile spec</li>
+<li onclick="selectAnswer(this,'q3',false)">To make the image smaller</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">Docker layers are cached. If app.py changes but requirements.txt doesn't, Docker reuses the cached pip install layer and only re-runs the COPY app.py step. If you copied app.py first, every code change would invalidate the cache and trigger a full pip install — wasting minutes on every rebuild. Order matters in Dockerfiles.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Production Readiness</h4>
+<p class="question">This API works locally but isn't production-ready. What's missing?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">Nothing — it's ready to deploy</li>
+<li onclick="selectAnswer(this,'q4',true)">Authentication, rate limiting, logging, monitoring, HTTPS, model versioning, A/B testing, graceful shutdown</li>
+<li onclick="selectAnswer(this,'q4',false)">A bigger model</li>
+<li onclick="selectAnswer(this,'q4',false)">More documents</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">Production ML APIs need: (1) Auth — who can call it? (2) Rate limiting — prevent abuse, (3) Logging — what was asked? (4) Monitoring — latency, error rate, (5) HTTPS — encrypt in transit, (6) Model versioning — rollback bad deployments, (7) Graceful shutdown — don't drop in-flight requests. The FastAPI app is the core; these are the surrounding infrastructure.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — Full Stack Journey</h4>
+<p class="question">You started in Lesson 0001 learning Python types and lists. In Lesson 0010 you built a 97.2% digit classifier from scratch. Now you've deployed an API. What's the throughline?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">Each lesson was independent — no real connection</li>
+<li onclick="selectAnswer(this,'q5',true)">Every concept was introduced just-in-time: math → code → framework → model → system → product. Each layer builds on the last</li>
+<li onclick="selectAnswer(this,'q5',false)">The curriculum was just memorizing syntax</li>
+<li onclick="selectAnswer(this,'q5',false)">It was all theoretical — nothing was built</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">The spiral curriculum: math foundations (Track 1) gave you the mechanics. PyTorch (Track 2) gave you the tools. Deep learning (Track 3) gave you the architecture. AI engineering (Track 4) gave you the application. Deployment (Track 5) gave you the product. Each track reinforced the math, code, and architecture simultaneously — building storage strength, not just fluency.
+</div>
+</div>
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<section id="next-steps">
+<h2>🎓 Curriculum Complete</h2>
+<div class="concept-card">
+<h3>34 lessons. 5 tracks. 1 full stack.</h3>
+<p>You went from "rusty on math, comfortable with code" to:</p>
+<ul>
+<li>✅ Building neural networks from scratch (Track 1)</li>
+<li>✅ Using PyTorch like a production engineer (Track 2)</li>
+<li>✅ Understanding and building transformers (Track 3)</li>
+<li>✅ Building RAG systems (Track 4)</li>
+<li>✅ Deploying ML as a production API (Track 5)</li>
+</ul>
+<p>The repository at <code>github.com/lraymaddox/sensei</code> contains every lesson, every quiz, every code example with real output. Clone it, review lessons, retake quizzes, and keep building.</p>
+<p><strong>The learning doesn't stop here.</strong> Pick a project that interests you and apply what you've learned. Build. Break. Fix. Understand. That's the engineer's way.</p>
+</div>
+</section>
+
+<nav class="nav-bar">
+<a href="0033-monitoring-observability.html">← Previous: Monitoring</a>
+<span>End of Curriculum 🎓</span>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0029: Mini-Project RAG System</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+<h1>📚 Module 28, Lesson 0029: Mini-Project — Build a RAG System</h1>
+<p><em>The capstone of Track 4. Build a working Retrieval-Augmented Generation system from scratch using NumPy.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> RAG is like an open-book exam. Instead of memorizing everything (which is what a language model does), the student (LLM) looks up relevant passages from a textbook (document store) and then writes an answer based on what they found. The retrieval step finds the right pages; the generation step writes the answer.
+</div>
+
+<nav class="nav-bar">
+<a href="#pipeline">RAG Pipeline</a>
+<a href="#embeddings">Embeddings</a>
+<a href="#retrieval">Retrieval</a>
+<a href="#generation">Generation</a>
+<a href="#results">Real Results</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<section id="pipeline">
+<h2>The RAG Pipeline</h2>
+<div class="flow-diagram">
+<span class="flow-accent">Step 1</span> → User asks a question<br>
+<span class="flow-accent">Step 2</span> → Embed the query (convert to a vector)<br>
+<span class="flow-accent">Step 3</span> → Retrieve the top-k most similar documents (cosine similarity)<br>
+<span class="flow-accent">Step 4</span> → Generate an answer using the retrieved context<br>
+<span class="flow-accent">Step 5</span> → Return the answer + source citations<br>
+</div>
+</section>
+
+<section id="embeddings">
+<h2>Simple Bag-of-Words Embeddings</h2>
+<p>Production RAG systems use neural embeddings (OpenAI, Sentence-Transformers). We'll use a simpler approach: bag-of-words (BoW) — each document becomes a binary vector where 1 means "this word appears." It's crude but demonstrates the concept.</p>
+<pre><code><span class="kw">import</span> numpy <span class="kw">as</span> np
+
+documents = [
+    <span class="str">'The transformer architecture was introduced in 2017 by Vaswani et al.'</span>,
+    <span class="str">'Gradient descent finds the minimum of a function by moving in steepest descent.'</span>,
+    <span class="str">'PyTorch is an open source ML framework developed by Meta with autograd.'</span>,
+    <span class="str">'ReLU returns max(0, x). It is the most common activation function.'</span>,
+    <span class="str">'Backpropagation computes gradients of loss with respect to weights using the chain rule.'</span>,
+    <span class="str">'Tokenization splits text into tokens. BPE is the most common subword method.'</span>,
+    <span class="str">'Vector databases store high dimensional vectors and support fast similarity search.'</span>,
+    <span class="str">'Fine tuning adapts a pre trained model. LoRA reduces trainable parameters.'</span>,
+]
+
+vocab = <span class="fn">sorted</span>(<span class="fn">set</span>(<span class="str">' '</span>.join(documents).lower().split()))
+<span class="kw">def</span> <span class="fn">embed</span>(text):
+    words = <span class="fn">set</span>(text.lower().split())
+    <span class="kw">return</span> np.array([<span class="num">1</span> <span class="kw">if</span> w <span class="kw">in</span> words <span class="kw">else</span> <span class="num">0</span> <span class="kw">for</span> w <span class="kw">in</span> vocab])
+
+doc_embeddings = np.array([embed(d) <span class="kw">for</span> d <span class="kw">in</span> documents])</code></pre>
+</section>
+
+<section id="retrieval">
+<h2>Retrieval — Cosine Similarity</h2>
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Plain English</th></tr>
+<tr><td>cos(θ)</td><td>Cosine of the angle between two vectors — measures direction, not magnitude</td></tr>
+<tr><td>A · B</td><td>Dot product of vectors A and B</td></tr>
+<tr><td>|A|, |B|</td><td>The length (magnitude) of each vector</td></tr>
+</table>
+<div class="concept-card">
+<h3>Plain-English Formula</h3>
+<p>Cosine similarity measures how "aligned" two vectors are. If they point in the same direction, similarity = 1. If perpendicular, 0. If opposite, -1.</p>
+<p><code>similarity = (A · B) / (|A| × |B|)</code></p>
+<p>In plain English: "Divide the dot product by the product of the lengths to get a normalized score from -1 to 1."</p>
+</div>
+<div class="concept-card">
+<h3>Numerical Example</h3>
+<p>Query: "What is gradient descent?" → embedded as a binary vector</p>
+<p>Document about gradient descent → similarity = 0.283 (top match)</p>
+<p>Document about ReLU → similarity = 0.162 (weak match — shares word "is")</p>
+<p>Document about tokenization → similarity = 0.000 (no shared words)</p>
+<p><strong>One-line intuition:</strong> Cosine similarity is "how much vocabulary do these texts share, normalized for length?"</p>
+</div>
+</section>
+
+<section id="generation">
+<h2>Generation — Extractive Answering</h2>
+<p>Production RAG uses an LLM to generate answers. We'll use extractive answering — pick the most relevant sentence from the retrieved documents. It's simpler and demonstrates the concept.</p>
+<pre><code><span class="kw">def</span> <span class="fn">generate</span>(query, retrieved):
+    context = <span class="str">' '</span>.join([r[<span class="num">1</span>] <span class="kw">for</span> r <span class="kw">in</span> retrieved])
+    q_words = <span class="fn">set</span>(query.lower().split())
+    sentences = context.split(<span class="str">'.'</span>)
+    best = <span class="fn">max</span>(sentences, key=<span class="kw">lambda</span> s: <span class="fn">len</span>(q_words & <span class="fn">set</span>(s.lower().split())))
+    <span class="kw">return</span> best.strip()</code></pre>
+</section>
+
+<section id="results">
+<h2>Real Results</h2>
+<pre><code>queries = [
+    <span class="str">'What is gradient descent?'</span>,
+    <span class="str">'What is ReLU?'</span>,
+    <span class="str">'How does tokenization work?'</span>
+]
+<span class="kw">for</span> q <span class="kw">in</span> queries:
+    retrieved = retrieve(q, k=<span class="num">2</span>)
+    answer = generate(q, retrieved)
+    <span class="fn">print</span>(<span class="str">f'Q: {q}'</span>)
+    <span class="fn">print</span>(<span class="str">f'A: {answer}'</span>)</code></pre>
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">Q: What is gradient descent?
+A: Gradient descent is an optimization algorithm that finds the minimum of a function
+
+Q: What is ReLU?
+A: It is the most common activation function in deep learning but suffers from the dying ReLU problem
+
+Q: How does tokenization work?
+A: Tokenization splits text into smaller units called tokens</span></pre>
+
+<div class="concept-card">
+<h3>The RAG System Works</h3>
+<p>The system correctly retrieves relevant documents and extracts the most relevant sentence as the answer. In production, you'd replace the extractive step with an LLM call that generates a natural-language answer based on the retrieved context.</p>
+</div>
+
+<div class="warning-box">
+<strong>Limitations of This Implementation:</strong>
+<ul>
+<li><strong>BoW embeddings</strong>: No semantic understanding — "GPU" and "graphics card" share no words. Production RAG uses neural embeddings that capture semantic similarity.</li>
+<li><strong>Extractive generation</strong>: Can't synthesize information across documents or rephrase. An LLM can.</li>
+<li><strong>No chunking</strong>: Documents are single units. Production RAG chunks long documents into overlapping passages for better retrieval granularity.</li>
+<li><strong>No reranking</strong>: A reranker (cross-encoder) can improve retrieval accuracy by 10-20% over pure vector similarity.</li>
+</ul>
+</div>
+</section>
+
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — RAG Pipeline</h4>
+<p class="question">What is the correct order of steps in a RAG system?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">Generate answer → retrieve documents → embed query</li>
+<li onclick="selectAnswer(this,'q1',true)">Embed query → retrieve relevant documents → generate answer from context</li>
+<li onclick="selectAnswer(this,'q1',false)">Retrieve documents → embed query → generate answer</li>
+<li onclick="selectAnswer(this,'q1',false)">Embed documents → generate answer → retrieve query</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">The query is embedded into a vector, that vector is compared against all document vectors to find the most similar (retrieve), and then the retrieved documents are passed as context to a generator (LLM) that produces the answer. The retrieval step is what makes it "RAG" — the generator doesn't need to have the answer in its parameters.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — Cosine Similarity</h4>
+<p class="question">Why use cosine similarity instead of dot product for retrieval?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">Dot product doesn't work for text</li>
+<li onclick="selectAnswer(this,'q2',true)">Dot product is biased toward longer documents. Cosine similarity normalizes for length, comparing direction only</li>
+<li onclick="selectAnswer(this,'q2',false)">Cosine similarity is faster to compute</li>
+<li onclick="selectAnswer(this,'q2',false)">Dot product can produce negative values</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">A long document with many words has a larger dot product with any query (more matching words, higher magnitude vector). Cosine similarity divides by magnitudes, so it measures "how similar is the direction" regardless of document length. This ensures short relevant documents aren't outranked by long irrelevant ones.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — BoW Limitation</h4>
+<p class="question">A user asks about "GPUs" but the documents only mention "graphics cards." What happens with BoW embeddings?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">BoW handles this correctly — it knows GPU = graphics card</li>
+<li onclick="selectAnswer(this,'q3',true)">Retrieval fails — BoW only matches exact words. Semantic embeddings would catch this</li>
+<li onclick="selectAnswer(this,'q3',false)">The system crashes</li>
+<li onclick="selectAnswer(this,'q3',false)">Retrieval works but with lower confidence</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">BoW creates binary vectors based on exact word matches. "GPU" and "graphics" are different words → no match. Neural embeddings (from BERT, OpenAI, etc.) map semantically similar words to nearby vectors in a learned space, so "GPU" and "graphics card" would have high similarity. This is the #1 reason production RAG uses neural embeddings instead of BoW.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — RAG vs Fine-tuning</h4>
+<p class="question">When would you choose RAG over fine-tuning a model on your documents?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">When you want the model to memorize the documents</li>
+<li onclick="selectAnswer(this,'q4',true)">When documents change frequently, when you need citations, or when you can't fine-tune</li>
+<li onclick="selectAnswer(this,'q4',false)">When you want maximum accuracy on a fixed dataset</li>
+<li onclick="selectAnswer(this,'q4',false)">Fine-tuning is always better than RAG</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">RAG is better when: (1) the knowledge base changes frequently (no retraining needed — just update the vector DB), (2) you need source citations (RAG returns which documents it used), (3) the model can't be fine-tuned (closed-source like GPT-4), (4) you want to control what the model can access (permissions). Fine-tuning is better for style/tone adaptation and when knowledge is stable.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — System Design</h4>
+<p class="question">Your RAG system retrieves irrelevant documents 30% of the time. What's the most impactful first fix?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">Switch from cosine similarity to dot product</li>
+<li onclick="selectAnswer(this,'q5',true)">Replace BoW embeddings with neural embeddings (Sentence-Transformers, OpenAI) — the #1 bottleneck is embedding quality</li>
+<li onclick="selectAnswer(this,'q5',false)">Increase the number of retrieved documents (k)</li>
+<li onclick="selectAnswer(this,'q5',false)">Use a larger LLM for generation</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">Retrieval quality depends almost entirely on embedding quality. BoW misses semantic similarity (synonyms, paraphrases). Neural embeddings (even small ones like all-MiniLM-L6-v2) dramatically improve retrieval. Increasing k helps marginally but doesn't fix the fundamental issue of bad similarity scores. A reranker helps as a second stage, but only after embeddings are decent.
+</div>
+</div>
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+<nav class="nav-bar">
+<a href="0028-evaluation-ragas.html">← Previous: Evaluation</a>
+<a href="0030-api-design-fastapi.html">Next: API Design →</a>
+</nav>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

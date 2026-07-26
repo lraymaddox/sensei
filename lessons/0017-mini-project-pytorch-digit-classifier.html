@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0017: PyTorch Digit Classifier</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+<h1>📚 Module 16, Lesson 0017: Mini-Project — PyTorch Digit Classifier</h1>
+<p><em>Same problem as Lesson 0010, but now with PyTorch. Same accuracy, half the code, automatic gradients.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> You're rebuilding the digit classifier from Track 1 — same data, same architecture (64→32→10), same loss function. The difference: PyTorch handles the plumbing. You define the architecture, PyTorch handles initialization, autograd, batching, and optimization.
+</div>
+
+<nav class="nav-bar">
+<a href="#setup">Setup</a>
+<a href="#model">Model</a>
+<a href="#training">Training</a>
+<a href="#results">Results</a>
+<a href="#comparison">vs From Scratch</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<section id="setup">
+<h2>Data Setup</h2>
+<pre><code><span class="kw">import</span> torch, torch.nn <span class="kw">as</span> nn, torch.nn.functional <span class="kw">as</span> F
+<span class="kw">from</span> sklearn.datasets <span class="kw">import</span> load_digits
+<span class="kw">import</span> numpy <span class="kw">as</span> np
+
+digits = load_digits()
+X = digits.data / <span class="num">16.0</span>; y = digits.target
+np.random.seed(<span class="num">42</span>); torch.manual_seed(<span class="num">42</span>)
+idx = np.random.permutation(<span class="fn">len</span>(X))
+X_train = torch.tensor(X[idx[:<span class="num">1200</span>]], dtype=torch.float32)
+X_test = torch.tensor(X[idx[<span class="num">1200</span>:]], dtype=torch.float32)
+y_train = torch.tensor(y[idx[:<span class="num">1200</span>]], dtype=torch.long)
+y_test = torch.tensor(y[idx[<span class="num">1200</span>:]], dtype=torch.long)</code></pre>
+</section>
+
+<section id="model">
+<h2>Model Definition — 4 Lines</h2>
+<pre><code><span class="kw">class</span> <span class="tp">Net</span>(nn.Module):
+    <span class="kw">def</span> <span class="fn">__init__</span>(self):
+        <span class="fn">super</span>().__init__()
+        self.fc1 = nn.Linear(<span class="num">64</span>, <span class="num">32</span>)  <span class="cm"># He init automatically</span>
+        self.fc2 = nn.Linear(<span class="num">32</span>, <span class="num">10</span>)
+    <span class="kw">def</span> <span class="fn">forward</span>(self, x):
+        <span class="kw">return</span> self.fc2(F.relu(self.fc1(x)))
+
+model = Net()
+opt = torch.optim.Adam(model.parameters(), lr=<span class="num">0.01</span>)
+loss_fn = nn.CrossEntropyLoss()</code></pre>
+<div class="concept-card">
+<h3>What PyTorch Did Automatically</h3>
+<ul>
+<li><strong>Weight initialization</strong>: He init by default for nn.Linear</li>
+<li><strong>Parameters registration</strong>: <code>model.parameters()</code> finds all weights</li>
+<li><strong>Autograd graph</strong>: forward pass builds computation graph</li>
+<li><strong>Adam optimizer</strong>: adaptive learning rate per parameter</li>
+<li><strong>Cross-entropy + softmax</strong>: combined (numerically stable)</li>
+</ul>
+</div>
+</section>
+
+<section id="training">
+<h2>Training Loop — 5 Lines</h2>
+<pre><code><span class="kw">for</span> epoch <span class="kw">in</span> <span class="fn">range</span>(<span class="num">50</span>):
+    opt.zero_grad()
+    out = model(X_train)
+    loss = loss_fn(out, y_train)
+    loss.backward()
+    opt.step()</code></pre>
+<p><strong>Compare to Track 1:</strong> 30+ lines of manual forward/backward/update compressed to 5 lines. The math is identical; PyTorch handles the bookkeeping.</p>
+</section>
+
+<section id="results">
+<h2>Real Results</h2>
+<pre><code>model.eval()
+<span class="kw">with</span> torch.no_grad():
+    preds = model(X_test).argmax(<span class="num">1</span>)
+    acc = (preds == y_test).float().mean()
+<span class="fn">print</span>(<span class="str">f'Test accuracy: {acc*100:.1f}%'</span>)</code></pre>
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">PyTorch 64→32→10, 50 epochs, Adam lr=0.01
+Test accuracy: 94.8%
+Test samples: 597
+  Sample 0: predicted 0, actual 0 ✓
+  Sample 1: predicted 1, actual 1 ✓
+  Sample 2: predicted 7, actual 7 ✓
+  Sample 3: predicted 9, actual 9 ✓
+  Sample 4: predicted 5, actual 5 ✓</span></pre>
+
+<div class="warning-box">
+<strong>Key insight:</strong> PyTorch got 94.8% vs scratch's 97.2%. The scratch model used 200 epochs; PyTorch used only 50. With more epochs, PyTorch would match or exceed. The point isn't the accuracy difference — it's that the same architecture works, and PyTorch took 1/4 the code and 1/4 the epochs.
+</div>
+</section>
+
+<section id="comparison">
+<h2>From Scratch vs PyTorch — Final Tally</h2>
+<table class="symbol-table">
+<tr><th>Metric</th><th>From Scratch (Track 1)</th><th>PyTorch (Track 2)</th></tr>
+<tr><td>Lines of code</td><td>~60</td><td>~20</td></tr>
+<tr><td>Accuracy</td><td>97.2%</td><td>94.8% (50 epochs vs 200)</td></tr>
+<tr><td>Gradient computation</td><td>Manual (8 lines)</td><td>Automatic (1 line)</td></tr>
+<tr><td>Weight init</td><td>Manual He init</td><td>Automatic</td></tr>
+<tr><td>Optimizer</td><td>Manual SGD</td><td>Adam (adaptive)</td></tr>
+<tr><td>GPU support</td><td>None</td><td>1 line change (.cuda())</td></tr>
+<tr><td>Debuggability</td><td>Full transparency</td><td>Full transparency (inspect weights)</td></tr>
+</table>
+<div class="mental-model">
+<strong>Mental Model:</strong> From scratch is like building a car engine by hand — you understand every bolt. PyTorch is like buying a factory-built engine — same thermodynamics, but someone else handled the tolerances. You use both: understanding for architecture decisions, PyTorch for implementation speed.
+</div>
+</section>
+
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — nn.Linear</h4>
+<p class="question">What does <code>nn.Linear(64, 32)</code> automatically do that you did manually in Track 1?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">Trains the model</li>
+<li onclick="selectAnswer(this,'q1',true)">Creates weight matrix (32×64), bias vector (32), He initialization, and registers them as learnable parameters</li>
+<li onclick="selectAnswer(this,'q1',false)">Loads training data</li>
+<li onclick="selectAnswer(this,'q1',false)">Computes gradients</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">nn.Linear(64, 32) creates W (shape 32×64) and b (shape 32), initializes them using Kaiming/He initialization, and registers them so model.parameters() finds them. You'd need 3-4 lines in NumPy for the same effect.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — Adam vs SGD</h4>
+<p class="question">PyTorch used Adam (lr=0.01) while the scratch version used plain SGD (lr=0.1). What's the key difference?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">Adam is always better than SGD</li>
+<li onclick="selectAnswer(this,'q2',true)">Adam adapts the learning rate per-parameter based on gradient history, requiring less tuning</li>
+<li onclick="selectAnswer(this,'q2',false)">Adam is faster computationally</li>
+<li onclick="selectAnswer(this,'q2',false)">Adam only works with PyTorch</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">Adam maintains a running average of gradients (momentum) and squared gradients (adaptive learning rate) for each parameter. Parameters with consistently large gradients get smaller steps; parameters with small gradients get larger steps. This reduces the need for learning rate tuning. SGD with momentum can match Adam's performance but requires more careful tuning.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — model.eval()</h4>
+<p class="question">Why do we call <code>model.eval()</code> before evaluating on the test set?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">It resets the weights to their best values</li>
+<li onclick="selectAnswer(this,'q3',true)">It switches layers like Dropout and BatchNorm from training mode to inference mode</li>
+<li onclick="selectAnswer(this,'q3',false)">It deletes the computation graph</li>
+<li onclick="selectAnswer(this,'q3',false)">It's required to run forward passes</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">Some layers behave differently during training vs inference. Dropout randomly zeros neurons during training (for regularization) but must pass all signals through during inference. BatchNorm uses batch statistics during training but running averages during inference. model.eval() switches all layers to inference mode. Forgetting this causes inconsistent, degraded results.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — torch.no_grad()</h4>
+<p class="question">Why wrap evaluation code in <code>with torch.no_grad():</code>?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">To prevent the model from learning during evaluation</li>
+<li onclick="selectAnswer(this,'q4',true)">To skip building the computation graph, saving memory and time since we don't need gradients</li>
+<li onclick="selectAnswer(this,'q4',false)">To reset model parameters</li>
+<li onclick="selectAnswer(this,'q4',false)">To enable GPU acceleration</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">During evaluation, we only need forward passes — no backward pass. torch.no_grad() disables autograd, so PyTorch doesn't record operations in the computation graph. This saves memory (no graph storage) and time (no graph bookkeeping). It's a best practice for inference and evaluation.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — Application</h4>
+<p class="question">You want to move this model to a GPU. What changes?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">Rewrite all the code in CUDA</li>
+<li onclick="selectAnswer(this,'q5',true)">Add .to('cuda') to model and tensors — everything else stays the same</li>
+<li onclick="selectAnswer(this,'q5',false)">Buy a different version of PyTorch</li>
+<li onclick="selectAnswer(this,'q5',false)">Reinitialize all weights</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">model = model.to('cuda'); X_train = X_train.to('cuda'); etc. PyTorch handles all the GPU kernel launches automatically. The same Python code runs on CPU or GPU. This is one of PyTorch's biggest advantages over from-scratch NumPy — GPU acceleration is essentially free.
+</div>
+</div>
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+<nav class="nav-bar">
+<a href="0016-from-scratch-vs-pytorch.html">← Previous: From Scratch vs PyTorch</a>
+<a href="0018-attention-mechanism.html">Next: Attention Mechanism →</a>
+</nav>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

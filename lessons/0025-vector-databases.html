@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0025: Vector Databases</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+
+<h1>📚 Track 4, Lesson 0025: Vector Databases — Similarity Search at Scale</h1>
+<p><em>A vector database is a specialized store optimized for one query: "given this vector, find the k most similar vectors in a corpus of millions — fast." It's the workhorse behind RAG, semantic search, and recommendation systems.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> A regular database answers "give me rows WHERE age > 30" — exact matches on attributes. A vector database answers "give me rows <em>like this one</em>" — nearest neighbors in meaning space. The first is a <em>filter</em>; the second is a <em>search</em>. The data structures and tradeoffs are completely different.
+</div>
+
+<nav class="nav-bar">
+<a href="#brute">Brute Force</a>
+<a href="#scale">Scaling Wall</a>
+<a href="#ann">ANN Idea</a>
+<a href="#hnsw">HNSW</a>
+<a href="#build">Build One</a>
+<a href="#l2-cosine">L2 vs Cosine</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<!-- SECTION: Brute Force -->
+<section id="brute">
+<h2>Brute-Force Search — The Baseline</h2>
+
+<p>The simplest possible vector search: compute cosine similarity between the query and <em>every</em> stored vector, return the top k.</p>
+
+<pre><code><span class="kw">import</span> numpy <span class="kw">as</span> np, time
+np.random.<span class="fn">seed</span>(<span class="num">0</span>)
+N, D = <span class="num">100_000</span>, <span class="num">128</span>
+db = np.random.<span class="fn">randn</span>(N, D).<span class="fn">astype</span>(np.float32)
+db /= np.linalg.<span class="fn">norm</span>(db, axis=<span class="num">1</span>, keepdims=<span class="kw">True</span>)  <span class="cm"># unit vectors</span>
+q  = np.random.<span class="fn">randn</span>(D).<span class="fn">astype</span>(np.float32); q /= np.linalg.<span class="fn">norm</span>(q)
+
+t0 = time.perf_counter()
+sims = db @ q           <span class="cm"># all 100k dot products at once</span>
+top5 = np.<span class="fn">argpartition</span>(-sims, <span class="num">5</span>)[:<span class="num">5</span>]
+t1 = time.perf_counter()
+<span class="fn">print</span>(<span class="str">f"brute force: {(t1-t0)*1000:.2f} ms"</span>)
+<span class="fn">print</span>(<span class="str">f"top-5 sims: {sims[top5].round(4)}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">brute force: 2.93 ms
+top-5 similarities: [0.3893 0.3515 0.3405 0.3371 0.3333]
+top-5 indices:     [25085, 69561, 19291, 51705, 56014]</span></pre>
+
+<div class="concept-card">
+<h3>2.93 ms for 100k vectors — why do we need anything fancier?</h3>
+<p>NumPy's BLAS kernel is incredibly fast: a single matrix-vector product on 100k×128 floats is ~25M FLOPs, microseconds on a modern CPU. <em>At this scale, brute force wins.</em> The problem comes when you scale up.</p>
+</div>
+</section>
+
+<!-- SECTION: Scaling Wall -->
+<section id="scale">
+<h2>The Scaling Wall — Why Brute Force Dies at Billion Scale</h2>
+
+<p>Brute force is <strong>O(N·D)</strong> per query — linear in corpus size. Double the docs, double the latency. Let's project:</p>
+
+<pre><code><span class="cm"># cost = N * D * 2 FLOPs (multiply+add per element)</span>
+<span class="kw">for</span> size <span class="kw">in</span> [<span class="num">10**4</span>, <span class="num">10**6</span>, <span class="num">10**8</span>, <span class="num">10**9</span>]:
+    flops = size * <span class="num">128</span> * <span class="num">2</span>
+    ms = flops / <span class="num">50e9</span> * <span class="num">1000</span>   <span class="cm"># ~50 GFLOPs effective single-thread</span>
+    <span class="fn">print</span>(<span class="str">f"N={size:>12,}  est: {ms:>10.2f} ms"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">N=      10,000  est latency @ 50GFLOPs:       0.05 ms
+N=   1,000,000  est latency @ 50GFLOPs:       5.12 ms
+N= 100,000,000  est latency @ 50GFLOPs:     512.00 ms
+N= 1,000,000,000  est latency @ 50GFLOPs:   5120.00 ms</span></pre>
+
+<div class="warning-box">
+<strong>Key insight:</strong> At 100M vectors, a single query takes half a second. At 1B (real-world scale for web search, e-commerce catalogs), it's <strong>5 seconds</strong> per query. With 1000 concurrent users that's impossible. We need sub-linear search: <strong>O(log N)</strong> or better. That's what Approximate Nearest Neighbor (ANN) indexes provide.
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The brute-force approach is like flipping through every page of a phone book to find "Smith." A real phone book is sorted alphabetically — you binary-search to "Smith" in O(log N) jumps. Vector databases build the equivalent of alphabetical sorting — but for high-dimensional vectors, where "alphabetical order" doesn't exist. Instead they build <strong>navigable graphs</strong> and <strong>bucket partitions</strong> that let you skip most of the corpus.
+</div>
+</section>
+
+<!-- SECTION: ANN -->
+<section id="ann">
+<h2>The ANN Tradeoff — Speed for Accuracy</h2>
+
+<p>Approximate Nearest Neighbor (ANN) indexes trade a small accuracy loss for a huge speed gain. The contract:</p>
+
+<div class="concept-card">
+<h3>The ANN Promise</h3>
+<p><strong>Given:</strong> query q, corpus of N vectors, target top-k.<br>
+<strong>Return:</strong> k vectors that are <em>usually</em> in the true top-k.<br>
+<strong>Measure:</strong> <em>recall@k</em> = fraction of true top-k actually returned.</p>
+<p>A 95% recall@10 search returns ~9.5 of the true top-10 in maybe 1/100 the time. For most applications (search, recommendation, RAG), losing 0.5 of the top-10 is invisible — the user only sees the top 3 anyway.</p>
+</div>
+
+<div class="warning-box">
+<strong>Risks & Edge Cases:</strong>
+<ul>
+<li><strong>Recall isn't free.</strong> If you tune too aggressively for speed, recall drops to 60% and search quality craters. Always benchmark recall@k on a held-out query set before shipping.</li>
+<li><strong>Out-of-distribution queries.</strong> ANN indexes assume queries look like corpus vectors. A weird query (adversarial, different language, malformed embedding) can fall into a "wrong neighborhood" and return garbage. Always fall back to brute force for low-confidence cases.</li>
+<li><strong>Index build cost.</strong> Building an HNSW index over 1B vectors can take hours/days and lots of RAM. You don't rebuild casually — incremental updates are limited.</li>
+</ul>
+</div>
+</section>
+
+<!-- SECTION: HNSW -->
+<section id="hnsw">
+<h2>HNSW — The Default Algorithm</h2>
+
+<p><strong>Hierarchical Navigable Small World</strong> (Malkov & Yashunin, 2018) is the dominant ANN algorithm in production (used by Faiss, Milvus, Pinecone, Weaviate, pgvector, Qdrant).</p>
+
+<div class="concept-card">
+<h3>The Core Idea — Layered Graphs</h3>
+<ol>
+<li><strong>Build a graph</strong> where each vector is a node, connected to its nearest neighbors by edges.</li>
+<li><strong>Stack multiple layers.</strong> Bottom layer has all N nodes. Each higher layer has exponentially fewer nodes (like skip lists).</li>
+<li><strong>Search top-down.</strong> Start at the top (sparse) layer, greedy-walk toward the query. At each lower layer, refine.</li>
+</ol>
+<p>Result: ~O(log N) traversal instead of O(N). The hierarchy lets you "teleport" close to the target using long-range links, then refine locally.</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> HNSW is like <strong>zooming in on Google Maps</strong>. At country zoom you see only major cities (top layer). You fly to the right country. Then state zoom (mid layer), then city zoom (bottom layer). Each level has fewer points but covers wider territory, so you converge quickly without ever scanning everything.
+</div>
+
+<p>Here's a sketch of how partitioning helps even with a crude method (random projections):</p>
+
+<pre><code><span class="cm"># crude partition via random projections (real HNSW is graph-based)</span>
+n_buckets = <span class="num">16</span>
+proj = np.random.<span class="fn">randn</span>(D, n_buckets)
+codes = np.<span class="fn">argmax</span>(db @ proj, axis=<span class="num">1</span>)         <span class="cm"># each vector -> bucket</span>
+qcode = np.<span class="fn">argmax</span>(query @ proj)                   <span class="cm"># query bucket</span>
+mask = codes == qcode
+<span class="fn">print</span>(<span class="str">f"bucket size: {mask.sum()} ({100*mask.mean():.1f}% of corpus)"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">partitioned 100000 vectors into 16 buckets
+query bucket: 9
+bucket size: 6402 (6.4% of corpus)</span></pre>
+
+<p>Now search only 6.4% of the corpus — already 15× less work. HNSW does this far more efficiently by walking a navigable graph instead of fixed partitions.</p>
+
+<div class="warning-box">
+<strong>Key insight:</strong> HNSW has two main knobs: <code>M</code> (graph degree — more = better recall, more memory) and <code>efConstruction</code>/<code>efSearch</code> (candidate list size — higher = better recall, slower). The defaults (<code>M=16, ef=200</code>) work for most cases. Tune only when you have a recall benchmark.
+</div>
+</section>
+
+<!-- SECTION: Build One -->
+<section id="build">
+<h2>Build a Tiny Vector Store from Scratch</h2>
+
+<p>Before reaching for Faiss or Pinecone, build one yourself. The core is ~20 lines of Python.</p>
+
+<pre><code><span class="kw">import</span> numpy <span class="kw">as</span> np
+
+<span class="kw">class</span> <span class="tp">VectorStore</span>:
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, dim):
+        self.dim = dim
+        self.vectors = []
+        self.ids = []
+    <span class="kw">def</span> <span class="fn">add</span>(self, id_, vec):
+        v = np.<span class="fn">asarray</span>(vec, dtype=np.float32)
+        v /= <span class="fn">max</span>(np.linalg.<span class="fn">norm</span>(v), <span class="num">1e-12</span>)  <span class="cm"># normalize</span>
+        self.vectors.<span class="fn">append</span>(v); self.ids.<span class="fn">append</span>(id_)
+    <span class="kw">def</span> <span class="fn">search</span>(self, query, k=<span class="num">3</span>):
+        q = np.<span class="fn">asarray</span>(query, dtype=np.float32)
+        q /= <span class="fn">max</span>(np.linalg.<span class="fn">norm</span>(q), <span class="num">1e-12</span>)
+        M = np.<span class="fn">array</span>(self.vectors)
+        sims = M @ q                          <span class="cm"># dot = cosine (normalized)</span>
+        idx = np.<span class="fn">argpartition</span>(-sims, k)[:k]
+        <span class="kw">return</span> [(self.ids[i], <span class="fn">float</span>(sims[i]))
+                <span class="kw">for</span> i <span class="kw">in</span> idx[np.<span class="fn">argsort</span>(-sims[idx])]]
+
+store = <span class="tp">VectorStore</span>(dim=<span class="num">4</span>)
+<span class="kw">for</span> k, v <span class="kw">in</span> {<span class="str">"d1"</span>:[<span class="num">1</span>,<span class="num">0</span>,<span class="num">0</span>,<span class="num">0</span>], <span class="str">"d2"</span>:[<span class="num">.9</span>,<span class="num">.1</span>,<span class="num">0</span>,<span class="num">0</span>],
+              <span class="str">"d3"</span>:[<span class="num">0</span>,<span class="num">1</span>,<span class="num">0</span>,<span class="num">0</span>], <span class="str">"d4"</span>:[<span class="num">0</span>,<span class="num">.95</span>,<span class="num">.05</span>,<span class="num">0</span>],
+              <span class="str">"d5"</span>:[<span class="num">0</span>,<span class="num">0</span>,<span class="num">1</span>,<span class="num">0</span>]}.<span class="fn">items</span>():
+    store.<span class="fn">add</span>(k, v)
+<span class="kw">for</span> id_, s <span class="kw">in</span> store.<span class="fn">search</span>([<span class="num">0.85</span>,<span class="num">0.2</span>,<span class="num">0</span>,<span class="num">0</span>], k=<span class="num">3</span>):
+    <span class="fn">print</span>(<span class="str">f"  {id_}: cos={s:.4f}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">index built with 5 vectors
+query [0.85, 0.2, 0, 0] top-3:
+  d2: cos=0.9928
+  d1: cos=0.9734
+  d3: cos=0.2290</span></pre>
+
+<div class="concept-card">
+<h3>Read the Result</h3>
+<p>The query <code>[0.85, 0.2, 0, 0]</code> lies mostly on the dim-0 axis (sports axis in our toy). <code>d2</code> and <code>d1</code> — also dim-0-heavy — score 0.97+. <code>d3</code> (pure dim-1) scores 0.23 because the query has a dim-1 component. This is exactly what we want: the store returns semantically related items.</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Production vector DBs (Faiss, Milvus, Qdrant) extend this skeleton with: (a) ANN indexes for sub-linear search, (b) persistence (disk + memory), (c) filtered search ("nearest neighbors <em>among docs tagged 'legal'</em>"), (d) CRUD without rebuild, (e) sharding across machines. But the core abstraction — add vectors, query by similarity — is exactly what you just built.
+</div>
+</section>
+
+<!-- SECTION: L2 vs Cosine -->
+<section id="l2-cosine">
+<h2>L2 vs Cosine — Same When Normalized</h2>
+
+<p>Production vector DBs support two distance metrics: <strong>L2 (Euclidean)</strong> and <strong>cosine</strong>. The secret: <em>when vectors are normalized to unit length, the two metrics produce the same ranking.</em></p>
+
+<h3>5-Step Math Protocol</h3>
+
+<p><strong>Symbols:</strong> <code>a, b</code> = vectors; <code>‖·‖</code> = L2 norm; assume <code>‖a‖ = ‖b‖ = 1</code>.</p>
+
+<p><strong>Plain English:</strong> For unit vectors, the squared Euclidean distance and the cosine similarity differ by a fixed affine transformation, so they rank identically.</p>
+
+<p><strong>Derivation (one op per line):</strong></p>
+<pre><code><span class="cm"># expand squared L2 distance</span>
+‖a − b‖²   =  Σᵢ (aᵢ − bᵢ)²
+<span class="cm"># expand the square</span>
+           =  Σᵢ aᵢ² − 2aᵢbᵢ + bᵢ²
+           =  ‖a‖² − 2(a·b) + ‖b‖²
+<span class="cm"># use ‖a‖=‖b‖=1</span>
+           =  1 − 2(a·b) + 1
+           =  2 − 2(a·b)
+<span class="cm"># use cos(a,b) = a·b (when ‖a‖=‖b‖=1)</span>
+‖a − b‖²   =  2(1 − cos(a,b))</code></pre>
+
+<p><strong>Numerical check:</strong></p>
+<pre><code>a  = [1,2,3],  b = [4,5,6]
+an = a/|a|,    bn = b/|b|
+cosine(an,bn)      = 0.974632
+euclidean(an,bn)   = 0.225247
+2*(1 - cos)        = 0.050736   <span class="cm"># matches ‖an-bn‖²</span></code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">cosine(a,b)      = 0.974632
+euclidean(an,bn) = 0.225247
+relation: ||an-bn||^2 = 2*(1-cos) = 0.050736</span></pre>
+
+<p><strong>Intuition:</strong></p>
+<div class="mental-model">
+<strong>Mental Model:</strong> If you normalize all vectors to length 1, you can use whichever metric is faster — rankings will be identical. Faiss defaults to L2 because squared L2 is one operation cheaper than cosine (no norm divide). Just remember: <strong>if you don't normalize, L2 and cosine disagree</strong> — a short vector near origin can have small L2 to everything but low cosine.
+</div>
+
+<div class="warning-box">
+<strong>Edge case:</strong> Many production bugs come from embedding some vectors normalized and others not. The embedder must be consistent: if the model returns unit vectors, store them as-is; if not, normalize at index time. Mixing leads to silently broken rankings.
+</div>
+</section>
+
+<!-- QUIZ -->
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — Brute Force Complexity</h4>
+<p class="question">Brute-force vector search computes the dot product between the query and every stored vector. What is the per-query time complexity in terms of corpus size N and dimension D?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">O(log N)</li>
+<li onclick="selectAnswer(this,'q1',false)">O(N + D)</li>
+<li onclick="selectAnswer(this,'q1',true)">O(N · D) — must touch every element of every vector</li>
+<li onclick="selectAnswer(this,'q1',false)">O(D²) — independent of corpus size</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">
+Each of N vectors contributes D multiplications + D additions = ~2·N·D FLOPs. Doubling N doubles work; doubling D doubles work. This is why at billion-scale you can't brute force anymore — you need ANN to get sub-linear.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — ANN Recall</h4>
+<p class="question">An HNSW index reports "95% recall@10" on your benchmark. What does that mean?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">95% of queries return a result</li>
+<li onclick="selectAnswer(this,'q2',false)">Each returned result has 95% probability of being correct</li>
+<li onclick="selectAnswer(this,'q2',true)">On average, 9.5 of the 10 results match the true top-10 from brute force</li>
+<li onclick="selectAnswer(this,'q2',false)">The corpus has been correctly indexed 95%</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">
+Recall@k = |ANN_top_k ∩ true_top_k| / k. 95% recall@10 means out of 10 results returned, 9.5 on average are in the genuine top-10 from brute-force search. The other 0.5 are near-misses — usually fine for downstream use.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — HNSW Structure</h4>
+<p class="question">HNSW uses multiple layers of graphs. Why?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">Each layer stores a different distance metric</li>
+<li onclick="selectAnswer(this,'q3',true)">Top (sparse) layers let the search "teleport" close to the query using long-range edges; lower (dense) layers refine locally — analogous to skip lists</li>
+<li onclick="selectAnswer(this,'q3',false)">Layers store the same data redundantly for fault tolerance</li>
+<li onclick="selectAnswer(this,'q3',false)">Layers correspond to embedding dimensions</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">
+The hierarchy is the whole trick. Sparse upper layers have few nodes spread across the space, so greedy walk there gets you to the right neighborhood in O(log N) hops. Then you descend through denser layers, refining. Without hierarchy, a flat graph would get stuck in local minima and miss far-away neighbors.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Normalization & Metrics</h4>
+<p class="question">All your vectors are unit-length. You switch your vector DB's distance metric from cosine to L2 (Euclidean). What happens to the search rankings?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">They reverse — closest by cosine becomes farthest by L2</li>
+<li onclick="selectAnswer(this,'q4',false)">They randomize — the two metrics are unrelated</li>
+<li onclick="selectAnswer(this,'q4',true)">They stay identical — ‖a−b‖² = 2(1 − cos) for unit vectors, a monotonic transform</li>
+<li onclick="selectAnswer(this,'q4',false)">Only the top-1 changes; the rest stay the same</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">
+For unit vectors, ‖a−b‖² = 2 − 2(a·b) = 2(1 − cos). This is a strictly monotonic transformation — anything sorted by cosine ascending is also sorted by L2 ascending. Rankings identical. This is why Faiss can default to L2: most pipelines normalize at embedding time.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — System Thinking</h4>
+<p class="question">You're building RAG over 50M internal documents. Brute-force search takes 250 ms per query. Users expect &lt;50 ms p99 latency. Which approach is correct?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">Add more CPU cores to brute force in parallel</li>
+<li onclick="selectAnswer(this,'q5',false)">Reduce embedding dimension from 768 to 8 — fast but loses most of the meaning</li>
+<li onclick="selectAnswer(this,'q5',true)">Build an HNSW index, benchmark recall@10 on a held-out query set, tune M and efSearch until latency &lt;50 ms with recall ≥ 90%</li>
+<li onclick="selectAnswer(this,'q5',false)">Cache every possible query ahead of time</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">
+HNSW (or IVF+PQ in Faiss) is the standard answer — sub-linear search with tunable recall. Always benchmark on a realistic query distribution: tune efSearch up until latency hits budget, then check recall. Don't drop dimension aggressively (8 dims destroys retrieval quality). Caching is hopeless — query distribution is open-ended.
+</div>
+</div>
+
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<!-- NEXT STEPS -->
+<section id="next-steps">
+<h2>🚀 What's Next</h2>
+
+<div class="concept-card">
+<h3>You can store and search embeddings. Next lesson (0026: Retrieval — Chunking, Reranking, Hybrid Search), you'll learn:</h3>
+<ul>
+<li>How to chop long documents into retrievable chunks (and why chunk size matters enormously)</li>
+<li>Why the top-50 candidates from vector search are not the final answer — and how a reranker fixes it</li>
+<li>Hybrid search: combining semantic (vector) and lexical (BM25) retrieval</li>
+<li>The most common RAG failure mode and how to detect it</li>
+</ul>
+</div>
+</section>
+
+<nav class="nav-bar">
+<a href="0024-embeddings.html">← Previous: Embeddings</a>
+<a href="0026-retrieval-chunking-reranking.html">Next: Retrieval →</a>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

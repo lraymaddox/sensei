@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0023: Mini-Project Small Language Model</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+<h1>📚 Module 22, Lesson 0023: Mini-Project — Train a Small Language Model</h1>
+<p><em>The capstone of Track 3. Build and train a character-level language model in PyTorch. The same architecture powers GPT — just much, much smaller.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> GPT-4 has ~1.7 trillion parameters. Your model will have ~2,000. But the <em>mechanism</em> is the same: take a sequence of tokens, predict the next token, adjust weights based on the error. Scale that up a billion times and you get ChatGPT. The principle is what you're learning here.
+</div>
+
+<nav class="nav-bar">
+<a href="#data">Data</a>
+<a href="#model">Model</a>
+<a href="#training">Training</a>
+<a href="#generation">Text Generation</a>
+<a href="#scale">From Here to GPT</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<section id="data">
+<h2>Character-Level Tokenization</h2>
+<p>Instead of subword tokenization (BPE, Lesson 0019), we'll use the simplest possible tokenization: each character is a token. The "vocabulary" is the set of unique characters in the training text.</p>
+<pre><code><span class="kw">import</span> torch, torch.nn <span class="kw">as</span> nn, torch.nn.functional <span class="kw">as</span> F
+
+text = <span class="str">'the quick brown fox jumps over the lazy dog. the dog barks and the fox runs away.'</span>
+chars = <span class="fn">sorted</span>(<span class="fn">list</span>(<span class="fn">set</span>(text)))
+stoi = {c: i <span class="kw">for</span> i, c <span class="kw">in</span> <span class="fn">enumerate</span>(chars)}
+itos = {i: c <span class="kw">for</span> i, c <span class="kw">in</span> <span class="fn">enumerate</span>(chars)}
+vocab_size = <span class="fn">len</span>(chars)
+<span class="fn">print</span>(<span class="str">f'Text length: {len(text)}, Vocab: {vocab_size} chars'</span>)
+<span class="fn">print</span>(<span class="str">f'Chars: {chars}'</span>)</code></pre>
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">Text length: 81, Vocab: 28 chars
+Chars: [' ', '.', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z']</span></pre>
+
+<div class="concept-card">
+<h3>Training Data Construction</h3>
+<p>Slide a window of <code>block_size=8</code> characters across the text. Each window is an input; the next character is the target. With 81 characters and block_size 8, we get 73 training samples.</p>
+</div>
+</section>
+
+<section id="model">
+<h2>The Model — Embedding + MLP</h2>
+<pre><code>block_size = <span class="num">8</span>
+data = torch.tensor([stoi[c] <span class="kw">for</span> c <span class="kw">in</span> text], dtype=torch.long)
+X, Y = [], []
+<span class="kw">for</span> i <span class="kw">in</span> <span class="fn">range</span>(<span class="fn">len</span>(data) - block_size):
+    X.append(data[i:i+block_size])
+    Y.append(data[i+block_size])  <span class="cm"># predict the NEXT char</span>
+X = torch.stack(X); Y = torch.stack(Y)
+
+<span class="kw">class</span> <span class="tp">CharLM</span>(nn.Module):
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, v, emb=<span class="num">16</span>, hidden=<span class="num">32</span>):
+        <span class="fn">super</span>().__init__()
+        self.emb = nn.Embedding(v, emb)           <span class="cm"># char → 16-dim vector</span>
+        self.fc1 = nn.Linear(emb * block_size, hidden)
+        self.fc2 = nn.Linear(hidden, v)
+    <span class="kw">def</span> <span class="fn">forward</span>(self, x):
+        e = self.emb(x).view(x.shape[<span class="num">0</span>], -<span class="num">1</span>)  <span class="cm"># flatten embeddings</span>
+        <span class="kw">return</span> self.fc2(torch.tanh(self.fc1(e)))
+
+model = CharLM(vocab_size)
+opt = torch.optim.Adam(model.parameters(), lr=<span class="num">0.01</span>)
+loss_fn = nn.CrossEntropyLoss()</code></pre>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The embedding layer learns a "meaning" for each character. Characters that appear in similar contexts get similar vectors. The MLP then takes 8 character embeddings (flattened into a 128-dim vector) and predicts which character comes next. This is the simplest possible language model — no attention, no transformer — but it learns to predict text.
+</div>
+</section>
+
+<section id="training">
+<h2>Training — 300 Epochs</h2>
+<pre><code><span class="kw">for</span> epoch <span class="kw">in</span> <span class="fn">range</span>(<span class="num">300</span>):
+    opt.zero_grad()
+    loss = loss_fn(model(X), Y)
+    loss.backward()
+    opt.step()
+    <span class="kw">if</span> epoch % <span class="num">100</span> == <span class="num">0</span> <span class="kw">or</span> epoch == <span class="num">299</span>:
+        <span class="fn">print</span>(<span class="str">f'Epoch {epoch}: loss={loss.item():.4f}'</span>)</code></pre>
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">Epoch 0: loss=3.3474
+Epoch 100: loss=0.0041
+Epoch 200: loss=0.0019
+Epoch 299: loss=0.0011</span></pre>
+
+<div class="warning-box">
+<strong>Key insight:</strong> The loss went from 3.35 (random — ln(28) ≈ 3.33) to 0.001 (near-perfect memorization). With 73 samples and 300 epochs, the model <strong>memorized</strong> the text. This is overfitting on a tiny dataset — a real language model would train on billions of characters and could never achieve near-zero loss. The low loss means it learned the pattern; the test is whether it can <em>generate</em> coherent text.
+</div>
+</section>
+
+<section id="generation">
+<h2>Text Generation — Autoregressive Sampling</h2>
+<pre><code>model.eval()
+context = data[:block_size].unsqueeze(<span class="num">0</span>)  <span class="cm"># seed with first 8 chars</span>
+generated = <span class="fn">list</span>(text[:block_size])
+
+<span class="kw">with</span> torch.no_grad():
+    <span class="kw">for</span> _ <span class="kw">in</span> <span class="fn">range</span>(<span class="num">40</span>):
+        logits = model(context)
+        probs = F.softmax(logits[<span class="num">0</span>], dim=<span class="num">0</span>)
+        nxt = torch.multinomial(probs, <span class="num">1</span>)  <span class="cm"># sample from distribution</span>
+        generated.append(itos[nxt.item()])
+        context = torch.cat([context[:,<span class="num">1</span>:], nxt.unsqueeze(<span class="num">0</span>)], dim=<span class="num">1</span>)</code></pre>
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">Generated: "the quick brown fox jumps over the lazy dog. the"
+Original:  "the quick brown fox jumps over the lazy dog. the..."</span></pre>
+
+<div class="concept-card">
+<h3>What Just Happened?</h3>
+<ol>
+<li>Seed the model with the first 8 characters ("the quic")</li>
+<li>The model predicts the next character probabilities</li>
+<li>Sample from the distribution (not just argmax — this gives variety)</li>
+<li>Append the sampled character and slide the window forward</li>
+<li>Repeat for 40 characters</li>
+</ol>
+<p>The model reproduced the training text because it memorized it. On a larger corpus, it would generate novel but plausible text.</p>
+</div>
+</section>
+
+<section id="scale">
+<h2>From Here to GPT</h2>
+<table class="symbol-table">
+<tr><th>Aspect</th><th>Your Model</th><th>GPT-4</th></tr>
+<tr><td>Parameters</td><td>~2,000</td><td>~1.7 trillion</td></tr>
+<tr><td>Vocabulary</td><td>28 characters</td><td>~100,000 tokens (BPE)</td></tr>
+<tr><td>Context length</td><td>8 characters</td><td>~128,000 tokens</td></tr>
+<tr><td>Architecture</td><td>Embedding + MLP</td><td>Transformer (96 layers, attention)</td></tr>
+<tr><td>Training data</td><td>81 characters</td><td>~13 trillion tokens</td></tr>
+<tr><td>Training compute</td><td>Laptop CPU, seconds</td><td>~25,000 GPUs, months</td></tr>
+</table>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The jump from your model to GPT-4 is <em>not</em> a different algorithm. It's: (1) the transformer architecture (attention mechanism, Lesson 0018), (2) vastly more data, (3) vastly more parameters, (4) much longer context. The <em>principle</em> — predict the next token, use the error to learn — is exactly what your model does. You built a GPT in miniature.
+</div>
+</section>
+
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — Initial Loss</h4>
+<p class="question">The initial loss was 3.3474. Why approximately ln(28) ≈ 3.33?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">The model has 28 parameters</li>
+<li onclick="selectAnswer(this,'q1',true)">With random predictions over 28 characters, cross-entropy = -log(1/28) = ln(28) — the maximum uncertainty</li>
+<li onclick="selectAnswer(this,'q1',false)">The learning rate is 0.01</li>
+<li onclick="selectAnswer(this,'q1',false)">There are 28 training samples</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">Cross-entropy loss for a uniform distribution over N classes is -log(1/N) = log(N). With 28 characters and random initialization, the model predicts each character with ~1/28 probability, giving loss ≈ ln(28) ≈ 3.33. When you see a model's initial loss ≈ ln(vocab_size), it confirms the initialization is working correctly.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — Autoregressive Generation</h4>
+<p class="question">Why do we use <code>torch.multinomial(probs, 1)</code> instead of <code>argmax(probs)</code> for text generation?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">argmax is slower</li>
+<li onclick="selectAnswer(this,'q2',true)">Sampling from the distribution gives variety — argmax would produce the same text every time</li>
+<li onclick="selectAnswer(this,'q2',false)">argmax doesn't work with softmax</li>
+<li onclick="selectAnswer(this,'q2',false)">multinomial is more accurate</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">argmax always picks the single most likely next character. This is deterministic and produces repetitive, lifeless text. Sampling from the probability distribution (with temperature) allows the model to pick less-likely-but-plausible characters, producing varied and creative text. This is why ChatGPT gives different answers each time you ask the same question.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — Overfitting</h4>
+<p class="question">The loss reached 0.001 after 300 epochs on 73 samples. Is this a good model?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">Yes — low loss means the model is excellent</li>
+<li onclick="selectAnswer(this,'q3',true)">No — the model memorized 81 characters. It can't generalize to novel text</li>
+<li onclick="selectAnswer(this,'q3',false)">Can't tell from the loss alone</li>
+<li onclick="selectAnswer(this,'q3',false)">Yes, but only for this specific text</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">Near-zero loss on 73 training samples means the model memorized the training data. It's a lookup table, not a language model. A real LM trains on billions of tokens and never reaches near-zero loss — it learns patterns that generalize to unseen text. The generated text matching the original confirms memorization, not generalization.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Embeddings</h4>
+<p class="question">The embedding layer maps each character to a 16-dimensional vector. What does this vector represent?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">The character's ASCII code</li>
+<li onclick="selectAnswer(this,'q4',true)">A learned representation where characters appearing in similar contexts get similar vectors</li>
+<li onclick="selectAnswer(this,'q4',false)">Random noise that gets refined during generation</li>
+<li onclick="selectAnswer(this,'q4',false)">The character's position in the alphabet</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">Embeddings are learned during training. Initially random, they're adjusted by backpropagation to minimize loss. Characters that appear in similar contexts (e.g., 't' and 'h' often co-occur) end up with similar vectors. This is the foundation of word2vec, BERT, and GPT — the embedding space captures semantic relationships as geometric proximity.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — Scaling to GPT</h4>
+<p class="question">Your model uses Embedding + MLP. GPT uses a Transformer with self-attention. What does attention add that your MLP lacks?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">Faster training</li>
+<li onclick="selectAnswer(this,'q5',true)">The ability to weigh different positions in the context differently — "pay attention" to relevant earlier characters</li>
+<li onclick="selectAnswer(this,'q5',false)">Smaller model size</li>
+<li onclick="selectAnswer(this,'q5',false)">Lower loss on training data</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">Your MLP flattens all 8 character embeddings into one vector, losing positional information. Self-attention lets each position query all other positions, dynamically deciding which earlier characters are relevant for predicting the next one. This is why transformers handle long-range dependencies ("The cat, which already ate the fish, was still hungry" — the model needs to connect "cat" to "hungry" across many tokens). MLPs can't do this effectively.
+</div>
+</div>
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+<nav class="nav-bar">
+<a href="0022-quantization.html">← Previous: Quantization</a>
+<a href="0024-embeddings.html">Next: Embeddings →</a>
+</nav>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

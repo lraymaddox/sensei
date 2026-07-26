@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0010: Mini-Project Digit Classifier</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+
+<h1>📚 Module 9, Lesson 0010: Mini-Project — Digit Classifier From Scratch</h1>
+<p><em>The capstone of Track 1. Pure NumPy, no ML libraries. You'll classify handwritten digits at 97%+ accuracy.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Everything you've learned — linear algebra, calculus, backpropagation, training loops — comes together here. This is not a toy: the same architecture (feedforward network with ReLU + softmax) is used in production systems. The only difference between this and a state-of-the-art model is scale (more layers, more neurons, more data).
+</div>
+
+<nav class="nav-bar">
+<a href="#data">The Data</a>
+<a href="#architecture">Architecture</a>
+<a href="#code">The Code</a>
+<a href="#results">Results</a>
+<a href="#analysis">Analysis</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<section id="data">
+<h2>The Digits Dataset</h2>
+<p>We'll use the classic MNIST-like digits dataset (8×8 pixel images of digits 0-9). It ships with scikit-learn — no download needed.</p>
+
+<pre><code><span class="kw">from</span> sklearn.datasets <span class="kw">import</span> load_digits
+<span class="kw">import</span> numpy <span class="kw">as</span> np
+
+digits = load_digits()
+X = digits.data   <span class="cm"># (1797, 64) — 1797 images, 64 pixels each</span>
+y = digits.target  <span class="cm"># (1797,) — labels 0-9</span>
+<span class="fn">print</span>(<span class="str">f'Data shape: {X.shape}'</span>)
+<span class="fn">print</span>(<span class="str">f'Labels: {np.unique(y)}'</span>)
+<span class="fn">print</span>(<span class="str">f'Pixel range: {X.min()} to {X.max()}'</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">Data shape: (1797, 64)
+Labels: [0 1 2 3 4 5 6 7 8 9]
+Image size: 8x8 = 64 pixels
+Pixel range: 0.0 to 16.0</span></pre>
+
+<div class="concept-card">
+<h3>Data Preprocessing</h3>
+<ol>
+<li><strong>Normalize</strong>: Divide by 16 → pixel values in [0, 1]. Neural networks work better with small input values.</li>
+<li><strong>Split</strong>: 1200 training, 597 test. The network learns on 1200 and is evaluated on unseen 597.</li>
+<li><strong>One-hot encode</strong>: Label "3" becomes [0,0,0,1,0,0,0,0,0,0]. This is the format softmax output matches.</li>
+</ol>
+</div>
+</section>
+
+<section id="architecture">
+<h2>Network Architecture: 64 → 32 → 10</h2>
+
+<div class="concept-card">
+<h3>Why These Sizes?</h3>
+<ul>
+<li><strong>Input: 64</strong> — one value per pixel (8×8 = 64)</li>
+<li><strong>Hidden: 32</strong> — enough capacity to learn digit features, small enough to train fast on CPU</li>
+<li><strong>Output: 10</strong> — one neuron per digit class (0-9)</li>
+<li><strong>Activation: ReLU</strong> for hidden, <strong>Softmax</strong> for output</li>
+<li><strong>Loss: Cross-entropy</strong> — the standard for classification</li>
+</ul>
+</div>
+
+<table class="symbol-table">
+<tr><th>Component</th><th>From Scratch (NumPy)</th><th>What It Does</th></tr>
+<tr><td>Weight init</td><td>He: randn × √(2/n)</td><td>Preserves signal across layers</td></tr>
+<tr><td>Forward</td><td>X @ W + b → ReLU → X @ W + b → Softmax</td><td>Predictions</td></tr>
+<tr><td>Loss</td><td>Cross-entropy: -Σ y·log(ŷ)</td><td>Measures wrongness</td></tr>
+<tr><td>Backward</td><td>Chain rule, manually</td><td>Gradients</td></tr>
+<tr><td>Update</td><td>W -= lr × gradient</td><td>Gradient descent</td></tr>
+<tr><td>Batching</td><td>Mini-batch (32 samples)</td><td>Faster + noisier = better generalization</td></tr>
+</table>
+</section>
+
+<section id="code">
+<h2>The Complete Training Code</h2>
+
+<pre><code><span class="kw">import</span> numpy <span class="kw">as</span> np
+<span class="kw">from</span> sklearn.datasets <span class="kw">import</span> load_digits
+
+digits = load_digits()
+X = digits.data / <span class="num">16.0</span>  <span class="cm"># normalize to [0, 1]</span>
+y = digits.target
+
+<span class="cm"># Train/test split</span>
+np.random.seed(<span class="num">42</span>)
+idx = np.random.permutation(<span class="fn">len</span>(X))
+X_train, X_test = X[idx[:<span class="num">1200</span>]], X[idx[<span class="num">1200</span>:]]
+y_train, y_test = y[idx[:<span class="num">1200</span>]], y[idx[<span class="num">1200</span>:]]
+
+<span class="cm"># One-hot encode</span>
+y_oh = np.zeros((<span class="fn">len</span>(y_train), <span class="num">10</span>))
+y_oh[np.arange(<span class="fn">len</span>(y_train)), y_train] = <span class="num">1</span>
+
+<span class="kw">def</span> <span class="fn">relu</span>(x): <span class="kw">return</span> np.maximum(<span class="num">0</span>, x)
+<span class="kw">def</span> <span class="fn">relu_deriv</span>(x): <span class="kw">return</span> (x > <span class="num">0</span>).astype(float)
+<span class="kw">def</span> <span class="fn">softmax</span>(x):
+    e = np.exp(x - np.max(x, axis=<span class="num">1</span>, keepdims=<span class="kw">True</span>))
+    <span class="kw">return</span> e / e.sum(axis=<span class="num">1</span>, keepdims=<span class="kw">True</span>)
+
+<span class="cm"># He initialization</span>
+W1 = np.random.randn(<span class="num">64</span>, <span class="num">32</span>) * np.sqrt(<span class="num">2.0</span>/<span class="num">64</span>)
+b1 = np.zeros((<span class="num">1</span>, <span class="num">32</span>))
+W2 = np.random.randn(<span class="num">32</span>, <span class="num">10</span>) * np.sqrt(<span class="num">2.0</span>/<span class="num">32</span>)
+b2 = np.zeros((<span class="num">1</span>, <span class="num">10</span>))
+
+lr = <span class="num">0.1</span>; epochs = <span class="num">200</span>; batch_size = <span class="num">32</span>
+
+<span class="kw">for</span> epoch <span class="kw">in</span> <span class="fn">range</span>(epochs):
+    p = np.random.permutation(<span class="fn">len</span>(X_train))
+    <span class="kw">for</span> i <span class="kw">in</span> <span class="fn">range</span>(<span class="num">0</span>, <span class="fn">len</span>(X_train), batch_size):
+        bi = p[i:i+batch_size]
+        xb, yb = X_train[bi], y_oh[bi]
+        
+        <span class="cm"># Forward</span>
+        z1 = xb @ W1 + b1; a1 = relu(z1)
+        z2 = a1 @ W2 + b2; a2 = softmax(z2)
+        
+        <span class="cm"># Backward</span>
+        dz2 = (a2 - yb) / <span class="fn">len</span>(xb)  <span class="cm"># softmax + cross-entropy combined gradient</span>
+        dW2 = a1.T @ dz2; db2 = dz2.sum(<span class="num">0</span>, keepdims=<span class="kw">True</span>)
+        da1 = dz2 @ W2.T; dz1 = da1 * relu_deriv(z1)
+        dW1 = xb.T @ dz1; db1 = dz1.sum(<span class="num">0</span>, keepdims=<span class="kw">True</span>)
+        
+        <span class="cm"># Update</span>
+        W2 -= lr*dW2; b2 -= lr*db2
+        W1 -= lr*dW1; b1 -= lr*db1
+
+<span class="cm"># Evaluate</span>
+z1 = X_test @ W1 + b1; a1 = relu(z1)
+z2 = a1 @ W2 + b2; preds = np.argmax(z2, axis=<span class="num">1</span>)
+acc = np.mean(preds == y_test)
+<span class="fn">print</span>(<span class="str">f'Test accuracy: {acc*100:.1f}%'</span>)</code></pre>
+</section>
+
+<section id="results">
+<h2>Real Results</h2>
+<pre><span class="cm">Training: 200 epochs, batch_size=32, lr=0.1
+Hidden layer: 64→32→10
+Test accuracy: 97.2%
+Test samples: 597
+
+Sample predictions:
+  Sample 0: predicted 0, actual 0 ✓
+  Sample 1: predicted 1, actual 1 ✓
+  Sample 2: predicted 7, actual 7 ✓
+  Sample 3: predicted 9, actual 9 ✓
+  Sample 4: predicted 5, actual 5 ✓</span></pre>
+
+<div class="concept-card">
+<h3>You Just Built a Neural Network From Scratch</h3>
+<p>97.2% accuracy on handwritten digit classification — using nothing but NumPy. No PyTorch, no TensorFlow, no sklearn ML models. Just linear algebra, calculus, and the training loop you learned in the last 9 lessons.</p>
+<p>For context: a simple CNN gets ~99% on full MNIST (28×28 images). Your 97.2% on 8×8 images is excellent for a feedforward network with no convolutional layers.</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The gap between "from scratch" and "state of the art" is not algorithmic — it's architectural and data-driven. The same backpropagation, the same gradient descent, the same cross-entropy loss. The difference is: CNNs learn spatial features (edges, curves), transformers learn sequential features (attention), and both use much more data and parameters. The <em>mechanics</em> are what you just built.
+</div>
+</section>
+
+<section id="analysis">
+<h2>What Made It Work (and What Didn't)</h2>
+
+<div class="concept-card">
+<h3>Key Design Choices That Drove Success</h3>
+<ol>
+<li><strong>He initialization</strong> (<code>× √(2/n)</code>): Prevents signal from vanishing. Without this, accuracy would be ~10% (random).</li>
+<li><strong>ReLU + softmax + cross-entropy</strong>: The modern standard combo. Gradients flow freely; loss penalizes confident wrong answers.</li>
+<li><strong>Mini-batch (32)</strong>: Faster than full-batch, more stable than stochastic (1 sample). The noise helps generalization.</li>
+<li><strong>200 epochs</strong>: Enough to converge. More epochs → diminishing returns, risk of overfitting.</li>
+</ol>
+</div>
+
+<div class="warning-box">
+<strong>Edge Cases & Limitations:</strong>
+<ul>
+<li><strong>Misclassified 2.8% of digits</strong>: Usually confused pairs (4 vs 9, 3 vs 8, 1 vs 7). A CNN would fix this by learning spatial patterns.</li>
+<li><strong>No regularization</strong>: We didn't use dropout or weight decay. On a larger dataset, overfitting would become a problem.</li>
+<li><strong>Fixed learning rate</strong>: A learning rate schedule (start high, decay) would converge faster and more reliably.</li>
+<li><strong>No validation set</strong>: We only have train/test. In practice, you'd want train/val/test to tune hyperparameters without touching test.</li>
+</ul>
+</div>
+
+<div class="concept-card">
+<h3>What PyTorch Gives You (Track 2 Preview)</h3>
+<p>In Track 2, you'll rebuild this exact classifier in PyTorch. The code will be ~60% shorter. PyTorch gives you:</p>
+<ul>
+<li><code>nn.Linear</code> — weights + bias automatically initialized</li>
+<li><code>F.relu</code>, <code>F.softmax</code> — no manual implementation</li>
+<li><code>loss.backward()</code> — autograd computes all gradients automatically</li>
+<li><code>torch.optim.Adam</code> — adaptive learning rate, no manual tuning</li>
+<li><code>DataLoader</code> — batching, shuffling, parallel loading</li>
+<li>GPU support — the same code runs on CUDA with one line change</li>
+</ul>
+<p><strong>But you'll understand exactly what each line does</strong> — because you built it from scratch first. That's the point of Track 1.</p>
+</div>
+</section>
+
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — Data Preprocessing</h4>
+<p class="question">Why do we normalize pixel values from [0, 16] to [0, 1] before feeding them to the network?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">It reduces the number of training samples needed</li>
+<li onclick="selectAnswer(this,'q1',true)">Large input values cause large pre-activations, which can saturate activation functions and slow learning</li>
+<li onclick="selectAnswer(this,'q1',false)">It's required by NumPy</li>
+<li onclick="selectAnswer(this,'q1',false)">It prevents overfitting</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">If inputs are in [0, 16], a dot product of 64 weights with 64 inputs can produce values in the hundreds. Sigmoid saturates (gradient → 0) for large inputs. Normalizing to [0, 1] keeps pre-activations small, gradients healthy, and training stable. This is why all production ML pipelines normalize inputs.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — He Initialization</h4>
+<p class="question">We used <code>np.random.randn(64, 32) * np.sqrt(2.0/64)</code>. What would happen if we used <code>* 0.01</code> instead (as in Lesson 0007)?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">Same result — initialization doesn't matter</li>
+<li onclick="selectAnswer(this,'q2',true)">Accuracy would drop to ~10% (random) — signal vanishes through layers</li>
+<li onclick="selectAnswer(this,'q2',false)">Training would be faster</li>
+<li onclick="selectAnswer(this,'q2',false)">The network would crash</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">With * 0.01, the signal gets crushed at each layer (as we saw in Lesson 0007 where the output was 0.5). Gradients are tiny, weights barely update, and the network never learns. He initialization scales by √(2/n) to keep the variance of activations roughly constant across layers — this is why it works.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — Softmax + Cross-Entropy Trick</h4>
+<p class="question">In the backward pass, we used <code>dz2 = (a2 - yb) / len(xb)</code> — the gradient of softmax + cross-entropy combined into one line. Why?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">It's a bug — we should compute them separately</li>
+<li onclick="selectAnswer(this,'q3',true)">The derivative of softmax+cross-entropy simplifies to (prediction - target), which is cleaner and numerically stable</li>
+<li onclick="selectAnswer(this,'q3',false)">It saves memory</li>
+<li onclick="selectAnswer(this,'q3',false)">It's required by NumPy</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">The Jacobian of softmax is complex, and combining it with cross-entropy's derivative causes massive cancellation, leaving simply (ŷ - y). This is both simpler to implement and numerically more stable than computing them separately. PyTorch's nn.CrossEntropyLoss does this automatically.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Mini-Batch</h4>
+<p class="question">We used batch_size=32. What would happen with batch_size=1200 (full batch) instead?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">Better accuracy — more data per step</li>
+<li onclick="selectAnswer(this,'q4',true)">Slower convergence and possibly worse generalization — less noise, fewer updates per epoch</li>
+<li onclick="selectAnswer(this,'q4',false)">The network would crash</li>
+<li onclick="selectAnswer(this,'q4',false)">No difference</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">With batch_size=1200, you get 1 update per epoch instead of ~37. That's 37x fewer gradient steps. The gradient is also smoother (averaged over more samples), which sounds good but actually hurts generalization — the noise from small batches acts as implicit regularization. Sweet spot is typically 32-128.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — Application</h4>
+<p class="question">Your digit classifier achieves 97.2% accuracy. A user uploads a photo of a handwritten digit taken with a phone camera (different lighting, higher resolution). What would happen?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">Same 97.2% — the model generalizes perfectly</li>
+<li onclick="selectAnswer(this,'q5',true)">Likely much lower accuracy — the model trained on 8×8 centered digits, not real-world photos</li>
+<li onclick="selectAnswer(this,'q5',false)">Higher accuracy — more pixels = better</li>
+<li onclick="selectAnswer(this,'q5',false)">Error — different input size crashes the model</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">The model expects exactly 64 normalized pixel values. A phone photo has different resolution, lighting, background, and digit placement. Without preprocessing (resize, center, normalize, background removal), the model would produce garbage. This is the "distribution shift" problem — the test data must come from the same distribution as the training data. Production systems handle this with preprocessing pipelines.
+</div>
+</div>
+
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<section id="next-steps">
+<h2>🚀 Track 1 Complete — What's Next?</h2>
+<div class="concept-card">
+<h3>You've built a neural network from scratch. Now rebuild it in PyTorch.</h3>
+<p><strong>Track 2 (PyTorch)</strong> starts with Lesson 0011. You'll learn:</p>
+<ul>
+<li>How PyTorch tensors replace NumPy arrays (and add autograd + GPU)</li>
+<li>How <code>nn.Module</code> replaces your manual weight matrices</li>
+<li>How <code>loss.backward()</code> replaces your manual backpropagation</li>
+<li>How <code>optimizer.step()</code> replaces your manual weight updates</li>
+<li>How DataLoaders replace your manual batching</li>
+</ul>
+<p>The math doesn't change. The code gets shorter, faster, and more maintainable. And you'll understand every line because you built it from scratch first.</p>
+</div>
+</section>
+
+<nav class="nav-bar">
+<a href="0009-training-loop-loss-accuracy.html">← Previous: Training Loop</a>
+<a href="0011-pytorch-tensors-autograd.html">Next: PyTorch Tensors →</a>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

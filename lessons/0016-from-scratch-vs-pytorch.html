@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0016: From Scratch vs PyTorch</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+<h1>📚 Module 15, Lesson 0016: From Scratch vs PyTorch — Side by Side</h1>
+<p><em>You built it by hand in Track 1. Now see what PyTorch gives you and what it hides.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Building from scratch taught you what happens inside the engine. PyTorch is an automatic transmission — you don't need to think about the clutch, but you know exactly what's happening when you step on the gas. The abstraction saves time without hiding understanding.
+</div>
+
+<nav class="nav-bar">
+<a href="#comparison">Side-by-Side</a>
+<a href="#code">Real Code Comparison</a>
+<a href="#abstractions">What PyTorch Hides</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<section id="comparison">
+<h2>The Same Operation, Two Ways</h2>
+<table class="symbol-table">
+<tr><th>Operation</th><th>From Scratch (NumPy)</th><th>PyTorch</th></tr>
+<tr><td>Weight init</td><td><code>np.random.randn(64,32) * sqrt(2/64)</code></td><td><code>nn.Linear(64,32)</code> (automatic)</td></tr>
+<tr><td>Forward</td><td><code>X @ W + b → relu</code></td><td><code>F.relu(self.fc1(x))</code></td></tr>
+<tr><td>Loss</td><td><code>-np.sum(y * np.log(softmax(z)))</code></td><td><code>nn.CrossEntropyLoss()(out, y)</code></td></tr>
+<tr><td>Backward</td><td>8 lines of chain rule</td><td><code>loss.backward()</code> (1 line)</td></tr>
+<tr><td>Update</td><td><code>W -= lr * dW</code></td><td><code>optimizer.step()</code> (1 line)</td></tr>
+</table>
+</section>
+
+<section id="code">
+<h2>Real Code, Same Network, Same Output</h2>
+<pre><code><span class="kw">import</span> numpy <span class="kw">as</span> np, torch, torch.nn <span class="kw">as</span> nn, torch.nn.functional <span class="kw">as</span> F
+np.random.seed(<span class="num">42</span>); torch.manual_seed(<span class="num">42</span>)
+
+<span class="cm"># --- NumPy from scratch ---</span>
+W_np = np.random.randn(<span class="num">64</span>, <span class="num">32</span>) * <span class="num">0.125</span>; b_np = np.zeros(<span class="num">32</span>)
+x_np = np.random.randn(<span class="num">4</span>, <span class="num">64</span>)
+a_np = np.maximum(<span class="num">0</span>, x_np @ W_np + b_np)
+<span class="fn">print</span>(<span class="str">f'NumPy output: {a_np[0, :3]}'</span>)
+
+<span class="cm"># --- PyTorch equivalent ---</span>
+W_pt = torch.tensor(W_np, dtype=torch.float32); b_pt = torch.tensor(b_np)
+x_pt = torch.tensor(x_np, dtype=torch.float32)
+a_pt = F.relu(x_pt @ W_pt + b_pt)
+<span class="fn">print</span>(<span class="str">f'PyTorch output: {a_pt[0, :3]}'</span>)
+<span class="fn">print</span>(<span class="str">f'Same values? {np.allclose(a_np, a_pt.numpy())}'</span>)</code></pre>
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">NumPy output: [0.63493199 0.         0.        ]
+PyTorch output: tensor([0.6349, 0.0000, 0.0000])
+Same values? True</span></pre>
+
+<div class="concept-card">
+<h3>Lines of Code Comparison</h3>
+<pre>From scratch forward pass:     ~4 lines
+PyTorch forward pass:          ~2 lines
+From scratch backward pass:    ~8 lines
+PyTorch backward pass:         1 line (loss.backward())
+From scratch weight update:    ~4 lines
+PyTorch weight update:         1 line (optimizer.step())</pre>
+</div>
+</section>
+
+<section id="abstractions">
+<h2>What PyTorch Hides (and Why It Matters)</h2>
+<div class="concept-card">
+<h3>1. Autograd — The Computation Graph</h3>
+<p>When you write <code>z = x @ W + b</code>, PyTorch silently records this operation in a <strong>computation graph</strong>. When you call <code>loss.backward()</code>, it walks this graph backwards, applying the chain rule automatically. You never see the 8 lines of manual gradient code — but they're running under the hood.</p>
+</div>
+<div class="concept-card">
+<h3>2. nn.Module — Parameter Management</h3>
+<p><code>nn.Linear(64, 32)</code> creates W and b, initializes them with He init, registers them as parameters, and tracks them for <code>model.parameters()</code>. In scratch code, you manage 4 weight matrices + 4 bias vectors manually.</p>
+</div>
+<div class="warning-box">
+<strong>Key insight:</strong> The abstraction is <em>transparent</em> — you can inspect every operation. <code>model.fc1.weight</code> shows the actual weight matrix. <code>loss.grad_fn</code> shows the computation graph. PyTorch doesn't hide the math; it automates the bookkeeping. This is fundamentally different from "black box" frameworks.
+</div>
+<div class="warning-box">
+<strong>Risks:</strong>
+<ul>
+<li><strong>Forgetting <code>zero_grad()</code></strong>: Gradients accumulate by default. If you don't clear them, gradients from the previous batch leak into the current one.</li>
+<li><strong>Forgetting <code>model.eval()</code></strong>: Dropout and batch norm behave differently in train vs eval mode. Forgetting this causes inconsistent results.</li>
+<li><strong>In-place operations</strong>: <code>x += 1</code> on a tensor that needs gradients breaks the computation graph. Use <code>x = x + 1</code> instead.</li>
+</ul>
+</div>
+</section>
+
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — Autograd</h4>
+<p class="question">When you call <code>loss.backward()</code> in PyTorch, what actually happens?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">It runs the forward pass again with different weights</li>
+<li onclick="selectAnswer(this,'q1',true)">It walks the computation graph backwards, applying the chain rule to compute gradients for every parameter</li>
+<li onclick="selectAnswer(this,'q1',false)">It updates the weights using gradient descent</li>
+<li onclick="selectAnswer(this,'q1',false)">It saves the model to disk</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">backward() traverses the computation graph that was built during the forward pass. At each node, it applies the chain rule to accumulate gradients into each parameter's .grad attribute. The manual 8 lines of backprop from Track 1 run automatically. You still need optimizer.step() to actually update the weights.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — Same Values</h4>
+<p class="question">The NumPy and PyTorch outputs were identical. Why?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">PyTorch uses NumPy internally</li>
+<li onclick="selectAnswer(this,'q2',true)">Same weights, same inputs, same math (matrix multiply + ReLU) — the operations are mathematically identical regardless of library</li>
+<li onclick="selectAnswer(this,'q2',false)">Coincidence</li>
+<li onclick="selectAnswer(this,'q2',false)">PyTorch copied NumPy's code</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">The math is the same. Matrix multiplication and ReLU are deterministic operations. Whether you compute them in NumPy or PyTorch, if the inputs and weights are the same, the outputs are the same. The difference is what happens AFTER: PyTorch records the graph for backward(), NumPy doesn't.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — zero_grad()</h4>
+<p class="question">Why must you call <code>optimizer.zero_grad()</code> before <code>loss.backward()</code>?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">To reset the model weights</li>
+<li onclick="selectAnswer(this,'q3',true)">PyTorch accumulates gradients by default — without clearing, new gradients add to stale ones from the previous batch</li>
+<li onclick="selectAnswer(this,'q3',false)">To clear the computation graph</li>
+<li onclick="selectAnswer(this,'q3',false)">It's optional and only matters for debugging</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">PyTorch accumulates gradients into .grad on each backward(). This is intentional — it lets you compute gradients across multiple mini-batches before updating (useful for gradient accumulation). But in a standard training loop, you want fresh gradients each iteration, so you must clear them first.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Abstraction</h4>
+<p class="question">Which of these is NOT hidden by PyTorch's abstractions?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">The chain rule computation</li>
+<li onclick="selectAnswer(this,'q4',false)">Weight initialization</li>
+<li onclick="selectAnswer(this,'q4',true)">The actual weight values — you can always inspect them via model.parameters()</li>
+<li onclick="selectAnswer(this,'q4',false)">Gradient accumulation</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">PyTorch automates computation, not transparency. You can inspect model.fc1.weight to see the actual weight matrix. You can print loss.grad_fn to see the computation graph. You can hook into any layer's forward or backward pass. This transparency is what makes PyTorch the research community's preferred framework.
+</div>
+</div>
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — System Thinking</h4>
+<p class="question">You built a digit classifier from scratch (Track 1) and will build one in PyTorch (Track 2). What's the primary benefit of having done it from scratch first?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">The from-scratch code runs faster</li>
+<li onclick="selectAnswer(this,'q5',true)">When PyTorch gives you a weird result, you know what should be happening under the hood and can debug it</li>
+<li onclick="selectAnswer(this,'q5',false)">You can avoid using PyTorch entirely</li>
+<li onclick="selectAnswer(this,'q5',false)">It's a tradition in the ML community</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">Understanding the mechanics (chain rule, gradient flow, initialization, batch effects) means you can: (1) debug silently wrong results, (2) choose the right architecture/loss/optimizer for a new problem, (3) implement custom layers or losses, (4) read research papers and understand what's novel. PyTorch is a tool; understanding is the skill.
+</div>
+</div>
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+<nav class="nav-bar">
+<a href="0015-pytorch-training-loop.html">← Previous: PyTorch Training Loop</a>
+<a href="0017-mini-project-pytorch-digit-classifier.html">Next: PyTorch Digit Classifier →</a>
+</nav>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

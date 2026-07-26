@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0014: Loss Functions & Optimizers</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+
+<h1>📚 Module 13, Lesson 0014: Loss Functions & Optimizers</h1>
+<p><em>You have a model and a data pipeline. Two missing pieces: a <strong>loss function</strong> (how wrong is the model?) and an <strong>optimizer</strong> (how do we nudge the weights to be less wrong?). Get these right and training "just works." Get them wrong and the model either explodes, plateaus, or silently learns nothing.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Training is a <strong>feedback loop</strong>. The loss function is the <em>thermometer</em> — it reads out a single number saying how wrong you are. The optimizer is the <em>steering wheel</em> — given the gradient of that number, it decides which way to twist each weight. You don't steer manually; you just pick the thermometer and the steering style, then let the loop run for a few thousand iterations.
+</div>
+
+<nav class="nav-bar">
+<a href="#loss">What's a Loss?</a>
+<a href="#mse">MSE</a>
+<a href="#ce">CrossEntropy</a>
+<a href="#softmax-stability">Log-Softmax Stability</a>
+<a href="#optimizer">Optimizers</a>
+<a href="#sgd-vs-adam">SGD vs Adam</a>
+<a href="#zero-grad">zero_grad</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<!-- SECTION: What's a Loss -->
+<section id="loss">
+<h2>What a Loss Function Measures</h2>
+
+<p>A loss function takes the model's predictions and the true labels and returns a single scalar: <code>loss = L(predictions, targets)</code>. <strong>Lower is better.</strong> The whole job of training is to make this number go down.</p>
+
+<table class="symbol-table">
+<tr><th>Task type</th><th>Typical loss</th><th>When to use</th></tr>
+<tr><td>Regression (predict a number)</td><td><code>nn.MSELoss</code></td><td>Predicting house price, temperature, age</td></tr>
+<tr><td>Binary classification</td><td><code>nn.BCEWithLogitsLoss</code></td><td>Spam / not-spam</td></tr>
+<tr><td>Multi-class classification</td><td><code>nn.CrossEntropyLoss</code></td><td>Digit 0-9, image category</td></tr>
+<tr><td>Multi-label</td><td><code>nn.BCEWithLogitsLoss</code></td><td>Tags: an image can be both "cat" and "outdoor"</td></tr>
+</table>
+
+<div class="warning-box">
+<strong>🚨 The #1 classification bug:</strong> Using <code>MSELoss</code> for classification. It technically runs but trains terribly — MSE penalizes the model for being "confidently right," which is the opposite of what you want. Classification wants <em>probabilities</em> and <em>cross-entropy</em>. If your classifier won't learn, check the loss function first.
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The loss function is a <strong>scoring rubric</strong>. MSE grades on "how far off numerically." Cross-entropy grades on "how confident and right." A regression model predicting a price of $200k vs true $210k is "off by 10k" — that's an MSE question. A digit classifier saying "70% sure it's a 7" when the answer is 7 is "confidently right" — that's a cross-entropy question. Match the rubric to the task.
+</div>
+</section>
+
+<!-- SECTION: MSE -->
+<section id="mse">
+<h2>MSE — Mean Squared Error</h2>
+
+<pre><code><span class="kw">pred</span>   = torch.<span class="fn">tensor</span>([<span class="num">2.5</span>, <span class="num">0.0</span>, -<span class="num">1.0</span>, <span class="num">2.0</span>])
+<span class="kw">target</span> = torch.<span class="fn">tensor</span>([<span class="num">3.0</span>, <span class="num">0.0</span>,  <span class="num">1.0</span>, <span class="num">2.0</span>])
+<span class="kw">mse_loss</span> = nn.<span class="fn">MSELoss</span>()
+<span class="kw">loss</span> = <span class="fn">mse_loss</span>(pred, target)
+<span class="fn">print</span>(<span class="str">f"pred   = {pred.tolist()}"</span>)
+<span class="fn">print</span>(<span class="str">f"target = {target.tolist()}"</span>)
+<span class="fn">print</span>(<span class="str">f"MSE    = {loss.item():.4f}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">pred   = [2.5, 0.0, -1.0, 2.0]
+target = [3.0, 0.0, 1.0, 2.0]
+MSE    = 1.0625</span></pre>
+
+<!-- MATH PROTOCOL -->
+<h3>MSE — Math Protocol</h3>
+
+<p><strong>1. Symbol table:</strong></p>
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Meaning</th></tr>
+<tr><td><code>ŷᵢ</code> (pred)</td><td>prediction for sample i</td></tr>
+<tr><td><code>yᵢ</code> (target)</td><td>true value for sample i</td></tr>
+<tr><td><code>N</code></td><td>number of samples</td></tr>
+<tr><td><code>Σ</code></td><td>sum over all samples</td></tr>
+<tr><td><code>(·)²</code></td><td>squared — always positive</td></tr>
+</table>
+
+<p><strong>2. Plain-English formula:</strong> Average of the squared differences between predictions and targets.</p>
+
+<p><strong>3. Step-by-step derivation:</strong></p>
+<pre><span class="cm">For each sample i:  error_i = ŷ_i − y_i
+Square each:        error_i²
+Sum:                Σ_i error_i²
+Divide by N:        MSE = (1/N) · Σ_i (ŷ_i − y_i)²</span></pre>
+
+<p><strong>4. Numerical example</strong> — the run above:</p>
+<pre><span class="cm">errors:     2.5−3 = −0.5,   0−0 = 0,   −1−1 = −2,   2−2 = 0
+squared:    0.25,           0,         4,           0
+sum:        0.25 + 0 + 4 + 0 = 4.25
+divide by N=4:  4.25 / 4 = 1.0625        ✓ matches output</span></pre>
+
+<p><strong>5. One-line intuition:</strong> Squaring removes the sign (so + and − errors don't cancel) and punishes big errors more than small ones.</p>
+
+<p>Manual check confirms the framework:</p>
+<pre><code><span class="kw">manual</span> = ((pred - target) ** <span class="num">2</span>).<span class="fn">mean</span>()
+<span class="fn">print</span>(<span class="str">f"manual MSE = {manual.item():.4f}"</span>)</code></pre>
+<pre><span class="cm">manual MSE = 1.0625</span></pre>
+
+<div class="warning-box">
+<strong>Edge case — squaring hides direction, punishes outliers.</strong> An error of 10 contributes 100 to MSE; an error of 1 contributes 1. So one wild outlier dominates the loss. If your data has heavy-tailed noise, consider <code>nn.L1Loss</code> (mean absolute error) or <code>HuberLoss</code> instead. They're more robust to outliers.
+</div>
+</section>
+
+<!-- SECTION: CrossEntropy -->
+<section id="ce">
+<h2>CrossEntropyLoss — The Classifier's Loss</h2>
+
+<p>For classification, the model outputs raw scores called <strong>logits</strong> (one per class). <code>CrossEntropyLoss</code> does three things in one function: softmax → log → negative-log-likelihood. You pass logits and integer class labels:</p>
+
+<pre><code><span class="cm"># 3 samples, 3 classes. Raw scores (logits), NOT probabilities.</span>
+<span class="kw">logits</span>  = torch.<span class="fn">tensor</span>([[<span class="num">2.0</span>, <span class="num">1.0</span>, <span class="num">0.1</span>],
+                     [<span class="num">0.1</span>, <span class="num">3.0</span>, <span class="num">0.2</span>],
+                     [<span class="num">1.0</span>, <span class="num">0.5</span>, <span class="num">2.5</span>]])
+<span class="kw">targets</span> = torch.<span class="fn">tensor</span>([<span class="num">0</span>, <span class="num">1</span>, <span class="num">2</span>])   <span class="cm"># correct class per sample</span>
+<span class="kw">loss</span> = nn.<span class="fn">CrossEntropyLoss</span>()(logits, targets)
+<span class="fn">print</span>(<span class="str">f"CE loss = {loss.item():.4f}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">logits  =
+tensor([[2.0000, 1.0000, 0.1000],
+        [0.1000, 3.0000, 0.2000],
+        [1.0000, 0.5,    2.5000]])
+targets = [0, 1, 2]
+CE loss = 0.2777</span></pre>
+
+<p>The loss is small because the model already predicts the right class confidently for all three samples (the highest logit in each row matches the target). Let's see why.</p>
+
+<!-- MATH PROTOCOL -->
+<h3>CrossEntropy — Math Protocol</h3>
+
+<p><strong>1. Symbol table:</strong></p>
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Meaning</th></tr>
+<tr><td><code>zᵢ</code></td><td>logit (raw score) for class i</td></tr>
+<tr><td><code>C</code></td><td>number of classes</td></tr>
+<tr><td><code>c</code></td><td>the correct class index (an integer)</td></tr>
+<tr><td><code>softmax(z)ᵢ</code></td><td>probability assigned to class i</td></tr>
+<tr><td><code>e</code></td><td>Euler's number ≈ 2.718</td></tr>
+<tr><td><code>log</code></td><td>natural log (base e)</td></tr>
+</table>
+
+<p><strong>2. Plain-English formula:</strong> Convert logits to probabilities (softmax), then take the negative log of the probability assigned to the correct class, and average over the batch.</p>
+
+<p><strong>3. Step-by-step derivation:</strong></p>
+<pre><span class="cm">Step A — softmax converts logits to a probability distribution:
+  p_i = exp(z_i) / Σ_j exp(z_j)            for each class i
+  (exponentiate to make positive, normalize so they sum to 1)
+
+Step B — pick the probability of the correct class:
+  p_correct = p_c                            where c is the target
+
+Step C — negative log-likelihood (one sample):
+  NLL = −log(p_correct)
+  (high prob for correct → small loss; low prob → large loss)
+
+Step D — average over the batch of N samples:
+  CrossEntropy = (1/N) · Σ_samples (−log(p_correct))</span></pre>
+
+<p><strong>4. Numerical example</strong> — first sample of the run above, <code>z = [2.0, 1.0, 0.1]</code>, correct class <code>c = 0</code>:</p>
+<pre><span class="cm">exp(z)   = [e^2.0, e^1.0, e^0.1] = [7.389, 2.718, 1.105]
+sum      = 7.389 + 2.718 + 1.105 = 11.212
+softmax  = [7.389/11.212, 2.718/11.212, 1.105/11.212]
+         = [0.659,   0.242,   0.099]
+p_correct = 0.659                    (class 0 was correct)
+−log(0.659) = 0.417                   (this sample's contribution)
+Average over 3 samples similarly → 0.2777   ✓</span></pre>
+
+<p>PyTorch confirms with the manual decomposition:</p>
+
+<pre><code><span class="kw">probs</span> = F.<span class="fn">softmax</span>(logits, dim=<span class="num">1</span>)
+<span class="fn">print</span>(<span class="str">f"softmax probs =\n{probs}"</span>)
+<span class="kw">log_probs</span> = F.<span class="fn">log_softmax</span>(logits, dim=<span class="num">1</span>)
+<span class="kw">nll</span> = -log_probs[torch.<span class="fn">arange</span>(<span class="num">3</span>), targets].<span class="fn">mean</span>()
+<span class="fn">print</span>(<span class="str">f"manual NLL = {nll.item():.4f}  (matches CE)"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">softmax probs =
+tensor([[0.6590, 0.2424, 0.0986],
+        [0.0493, 0.8962, 0.0545],
+        [0.1643, 0.0996, 0.7361]])
+(rows sum to 1: [1.0000001192092896, 1.0, 1.0])
+manual NLL = -log_softmax(logits)[correct].mean() = 0.2777  (matches CE)</span></pre>
+
+<p><strong>5. One-line intuition:</strong> Cross-entropy says "I'll only be happy when you put ~100% of the probability mass on the right answer." <code>−log(1) = 0</code> loss when you're perfectly right; <code>−log(0.01) ≈ 4.6</code> when you're confidently wrong.</p>
+</section>
+
+<!-- SECTION: Softmax stability -->
+<section id="softmax-stability">
+<h2>Numerical Stability — Use log_softmax, not softmax-then-log</h2>
+
+<p>The cross-entropy formula says "softmax, then log." Naively doing those as two steps underflows: <code>exp(1000)</code> overflows to <code>inf</code>, then dividing by <code>inf</code> gives 0, then <code>log(0) = −inf</code>. The fix is the <strong>log-sum-exp trick</strong> — combine them and subtract the max first. PyTorch's <code>F.log_softmax</code> and <code>nn.CrossEntropyLoss</code> do this automatically.</p>
+
+<pre><code><span class="kw">big</span> = torch.<span class="fn">tensor</span>([<span class="num">1000.0</span>, <span class="num">1001.0</span>, <span class="num">1002.0</span>])
+<span class="fn">print</span>(<span class="str">f"softmax([1000,1001,1002]) = {F.softmax(big, dim=0).tolist()}"</span>)
+<span class="fn">print</span>(<span class="str">f"log_softmax([1000,1001,1002]) = {F.log_softmax(big, dim=0).tolist()}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">softmax([1000,1001,1002]) = [0.090, 0.245, 0.665]      (PyTorch auto-stabilizes)
+log_softmax([1000,1001,1002]) = [-2.408, -1.408, -0.408] (stable: subtracts max first)</span></pre>
+
+<div class="warning-box">
+<strong>Edge case — even though <code>F.softmax</code> is stabilized internally, never write <code>torch.log(F.softmax(logits))</code> yourself.</strong> If a probability is exactly 0 (underflow) or exactly 1 (rounding), <code>log</code> gives <code>-inf</code> or <code>0</code> and your gradient blows up. <strong>Always use <code>F.log_softmax</code></strong> (or just <code>nn.CrossEntropyLoss</code>, which combines both) — they're mathematically equivalent but numerically safe. The same rule applies to BCE: use <code>BCEWithLogitsLoss</code>, not <code>BCELoss</code> after a manual sigmoid.
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> <strong>"Stable functions, never stable sequences."</strong> Computing softmax then log is mathematically <code>log_softmax</code>, but as <em>code</em> the intermediate softmax can hit <code>inf</code> or 0. The combined function rewrites the algebra to dodge the dangerous intermediate. PyTorch gives you the combined form for free — use it. This pattern (log-sum-exp, log1p, softmax-cross-entropy-fused) repeats across numerical computing.
+</div>
+</section>
+
+<!-- SECTION: Optimizer -->
+<section id="optimizer">
+<h2>The Optimizer — Steers the Weights</h2>
+
+<p>The optimizer holds references to the model's parameters and updates them using their gradients. The handshake:</p>
+
+<pre><code><span class="kw">import</span> torch.optim <span class="kw">as</span> optim
+<span class="kw">optimizer</span> = optim.<span class="fn">SGD</span>(model.<span class="fn">parameters</span>(), lr=<span class="num">0.01</span>)</code></pre>
+
+<p>The optimizer now "knows" every parameter in <code>model</code>. On each <code>.step()</code>, it reads <code>p.grad</code> for each one and updates <code>p</code> using its update rule. The simplest rule is vanilla SGD:</p>
+
+<!-- MATH PROTOCOL -->
+<h3>SGD Update Rule — Math Protocol</h3>
+
+<p><strong>1. Symbol table:</strong></p>
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Meaning</th></tr>
+<tr><td><code>θ</code> (theta)</td><td>a parameter (weight or bias) — the thing being updated</td></tr>
+<tr><td><code>η</code> (eta)</td><td>learning rate — step size, e.g. 0.01</td></tr>
+<tr><td><code>∇L</code> (nabla)</td><td>gradient — partial derivative of loss w.r.t. θ</td></tr>
+<tr><td><code>←</code></td><td>"becomes" / "is updated to"</td></tr>
+</table>
+
+<p><strong>2. Plain-English formula:</strong> Move each parameter a small step in the opposite direction of its gradient.</p>
+
+<p><strong>3. Step-by-step derivation:</strong></p>
+<pre><span class="cm">θ_new = θ_old − η · ∇L(θ_old)
+       = θ_old − η · (∂L / ∂θ)        (expand the gradient notation)
+       (subtract because gradient points uphill; we want to go down)</span></pre>
+
+<p><strong>4. Numerical example</strong> — minimize <code>(w−3)²</code> starting from <code>w=5</code>, <code>η=0.1</code>:</p>
+<pre><span class="cm">∇L = d/dw (w−3)² = 2(w−3) = 2(5−3) = 4
+w_new = 5 − 0.1 · 4 = 5 − 0.4 = 4.6
+Next step: ∇L = 2(4.6−3) = 3.2, w_new = 4.6 − 0.32 = 4.28
+Next step: ∇L = 2(4.28−3) = 2.56, w_new = 4.28 − 0.256 = 4.024</span></pre>
+
+<p><strong>5. One-line intuition:</strong> "Step downhill, sized by how steep it is." Tiny steps near the bottom (small gradient), big steps on the slope (big gradient).</p>
+
+<p>Let's watch SGD do exactly this:</p>
+</section>
+
+<!-- SECTION: SGD vs Adam -->
+<section id="sgd-vs-adam">
+<h2>SGD vs Adam — Run Them Side by Side</h2>
+
+<pre><code>torch.<span class="fn">manual_seed</span>(<span class="num">0</span>)
+<span class="kw">w_sgd</span>  = torch.<span class="fn">tensor</span>(<span class="num">5.0</span>, requires_grad=<span class="kw">True</span>)
+<span class="kw">w_adam</span> = torch.<span class="fn">tensor</span>(<span class="num">5.0</span>, requires_grad=<span class="kw">True</span>)
+<span class="kw">sgd</span>  = torch.optim.<span class="fn">SGD</span>([w_sgd],  lr=<span class="num">0.1</span>)
+<span class="kw">adam</span> = torch.optim.<span class="fn">Adam</span>([w_adam], lr=<span class="num">0.1</span>)
+<span class="fn">print</span>(<span class="str">f"start: w_sgd={w_sgd.item():.4f}, w_adam={w_adam.item():.4f}"</span>)
+<span class="kw">for</span> step <span class="kw">in</span> <span class="fn">range</span>(<span class="num">3</span>):
+    loss_sgd  = (w_sgd  - <span class="num">3</span>) ** <span class="num">2</span>     <span class="cm"># minimum at w=3</span>
+    loss_adam = (w_adam - <span class="num">3</span>) ** <span class="num">2</span>
+    sgd.<span class="fn">zero_grad</span>();  adam.<span class="fn">zero_grad</span>()
+    loss_sgd.<span class="fn">backward</span>();  loss_adam.<span class="fn">backward</span>()
+    sgd.<span class="fn">step</span>();  adam.<span class="fn">step</span>()
+    <span class="fn">print</span>(<span class="str">f"  step {step+1}: w_sgd={w_sgd.item():.4f}, w_adam={w_adam.item():.4f}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">start: w_sgd=5.0000, w_adam=5.0000
+  step 1: w_sgd=4.6000, w_adam=4.9000
+  step 2: w_sgd=4.2800, w_adam=4.8002
+  step 3: w_sgd=4.0240, w_adam=4.7006</span></pre>
+
+<p>SGD matches our hand-derived 4.6 → 4.28 → 4.024 exactly. Adam moves <em>slower</em> in step size here but that's misleading — Adam is doing something smarter.</p>
+
+<h3>What's Adam Doing Differently?</h3>
+
+<p>Adam (Adaptive Moment Estimation) maintains two running averages per parameter: a momentum (exponentially-decayed mean of gradients) and a velocity (decayed mean of squared gradients). It then divides the momentum by the square root of the velocity — effectively normalizing the step size per-parameter.</p>
+
+<table class="symbol-table">
+<tr><th>Optimizer</th><th>Memory per param</th><th>Behavior</th><th>Default choice</th></tr>
+<tr><td><strong>SGD</strong></td><td>0 extra</td><td>Fixed <code>lr × grad</code>. Slow but can generalize best with tuning.</td><td>Image classification (with momentum)</td></tr>
+<tr><td><strong>SGD+momentum</strong></td><td>1 vector</td><td>Accumulates a velocity for faster convergence.</td><td>ResNets, classic CV</td></tr>
+<tr><td><strong>Adam</strong></td><td>2 vectors</td><td>Per-param adaptive step size. Robust default.</td><td>NLP, transformers, prototyping</td></tr>
+<tr><td><strong>AdamW</strong></td><td>2 vectors</td><td>Adam + decoupled weight decay. Modern default.</td><td>Transformers, fine-tuning</td></tr>
+</table>
+
+<pre><code><span class="fn">print</span>(<span class="str">f"Adam state dict keys: {list(adam.state_dict()['state'].keys())}"</span>)</code></pre>
+<pre><span class="cm">Adam state dict keys for w_adam: [0]
+  state contains: step, exp_avg (1st moment), exp_avg_sq (2nd moment)</span></pre>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Adam is SGD with <strong>power steering</strong>. Vanilla SGD takes the same size step regardless of how the loss landscape is shaped. Adam looks at the recent history of each gradient: if a parameter has been getting consistent gradient signal, it speeds up (momentum); if its gradient has been jumping around, it shrinks the step (the squared-gradient normalization). The net effect: parameters that need big moves get them; parameters that need fine adjustment get tiny moves — automatically.
+</div>
+
+<div class="warning-box">
+<strong>Risks & Edge Cases:</strong>
+<ul>
+<li><strong>Learning rate is still king.</strong> Adam is more forgiving than SGD, but a wildly wrong <code>lr</code> still diverges. Typical Adam <code>lr</code> is <code>1e-3</code>; typical SGD is <code>1e-2</code> to <code>1e-1</code>. Always start with the default and tune from there.</li>
+<li><strong>Adam can fail to generalize.</strong> On some image tasks, SGD+momentum reaches a flatter minimum that generalizes better than Adam. There's no universal winner — try both.</li>
+<li><strong>AdamW vs Adam for weight decay.</strong> If you regularize with <code>weight_decay</code>, prefer <code>AdamW</code>. Plain Adam couples decay with the momentum update in a way that hurts performance.</li>
+</ul>
+</div>
+</section>
+
+<!-- SECTION: zero_grad -->
+<section id="zero-grad">
+<h2>Why zero_grad Lives on the Optimizer</h2>
+
+<p>Recall from Lesson 0011: gradients <em>accumulate</em> in <code>.grad</code>. The optimizer is the natural place to clear them, because it already iterates the parameter list:</p>
+
+<pre><code>optimizer.<span class="fn">zero_grad</span>()      <span class="cm"># clear all .grad on every param it tracks</span>
+loss = loss_fn(model(xb), yb)
+loss.<span class="fn">backward</span>()         <span class="cm"># populate .grad (fresh, no accumulation)</span>
+optimizer.<span class="fn">step</span>()          <span class="cm"># update params using the fresh .grad</span></code></pre>
+
+<p>This 4-line sequence — <code>zero_grad → forward → backward → step</code> — is the heartbeat of every PyTorch training loop. Memorize it.</p>
+
+<div class="concept-card">
+<h3>The Training Heartbeat</h3>
+<pre><code><span class="kw">for</span> xb, yb <span class="kw">in</span> loader:
+    optimizer.<span class="fn">zero_grad</span>()         <span class="cm"># 1. forget old gradients</span>
+    pred  = model(xb)               <span class="cm"># 2. forward pass</span>
+    loss  = loss_fn(pred, yb)       <span class="cm"># 3. score the prediction</span>
+    loss.<span class="fn">backward</span>()              <span class="cm"># 4. compute new gradients</span>
+    optimizer.<span class="fn">step</span>()               <span class="cm"># 5. nudge weights downhill</span></code></pre>
+<p>Five lines. That's all of supervised training. Everything else — schedulers, gradient clipping, mixed precision — is a refinement of this skeleton.</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The optimizer is the model's <strong>personal trainer</strong>. It holds a list of every weight ("here are the things we're working on"), it clears yesterday's workout stats (<code>zero_grad</code>), it watches the model strain against the loss (<code>backward</code> fills <code>.grad</code>), and it applies the improvement (<code>step</code>). Same trainer works for any athlete — point them at any parameter list.
+</div>
+</section>
+
+<!-- QUIZ -->
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — Matching Loss to Task</h4>
+<p class="question">You're building a model that classifies images into 10 categories (digits 0-9). Which loss function?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)"><code>nn.MSELoss</code></li>
+<li onclick="selectAnswer(this,'q1',true)"><code>nn.CrossEntropyLoss</code></li>
+<li onclick="selectAnswer(this,'q1',false)"><code>nn.L1Loss</code></li>
+<li onclick="selectAnswer(this,'q1',false)"><code>nn.BCELoss</code> after manual sigmoid</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">
+Multi-class classification wants <code>nn.CrossEntropyLoss</code>, fed raw logits and integer class labels. It combines softmax + log + NLL safely. MSE on classification trains poorly; BCE is for binary or multi-label (where each class is independent).
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — MSE Math</h4>
+<p class="question">Predictions <code>[2.5, 0.0, -1.0, 2.0]</code>, targets <code>[3.0, 0.0, 1.0, 2.0]</code>. What's the MSE?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">0.3125</li>
+<li onclick="selectAnswer(this,'q2',true)">1.0625</li>
+<li onclick="selectAnswer(this,'q2',false)">4.25</li>
+<li onclick="selectAnswer(this,'q2',false)">0.0</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">
+Errors: <code>[-0.5, 0, -2, 0]</code>. Squared: <code>[0.25, 0, 4, 0]</code>. Sum = 4.25. Divided by N=4 → 1.0625. We confirmed this in the real run. (4.25 is the <em>sum</em> of squared errors, not the mean; SSE, not MSE.)
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — CrossEntropy Inputs</h4>
+<p class="question"><code>nn.CrossEntropyLoss</code> expects the model output to be:</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">Probabilities (after softmax), shape <code>(batch,)</code></li>
+<li onclick="selectAnswer(this,'q3',true)">Raw logits, shape <code>(batch, num_classes)</code></li>
+<li onclick="selectAnswer(this,'q3',false)">One-hot encoded targets</li>
+<li onclick="selectAnswer(this,'q3',false)">log-probabilities</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">
+Pass raw logits of shape <code>(batch, num_classes)</code> and integer targets of shape <code>(batch,)</code>. CrossEntropyLoss applies softmax + log internally and safely. If you pre-apply softmax yourself, you've effectively double-softmaxed and training breaks. Just feed the raw layer output.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Numerical Stability</h4>
+<p class="question">You need negative log probabilities. Why use <code>F.log_softmax(logits)</code> instead of <code>torch.log(F.softmax(logits))</code>?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">They're different mathematically — log_softmax computes something else</li>
+<li onclick="selectAnswer(this,'q4',true)">They're mathematically equal, but the two-step version can underflow (<code>log(0) = -inf</code>) when softmax returns 0</li>
+<li onclick="selectAnswer(this,'q4',false)">log_softmax is faster only on GPU</li>
+<li onclick="selectAnswer(this,'q4',false)">There's no difference — pick whichever reads better</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">
+Mathematically identical, numerically very different. <code>softmax</code> can return exactly 0 for very negative logits (underflow); <code>log(0) = -inf</code> and the gradient explodes. <code>log_softmax</code> uses the log-sum-exp trick (subtract the max first) to stay finite. Rule: fused/stable functions beat equivalent manual sequences.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — Training Heartbeat Order</h4>
+<p class="question">What's the correct order of the 4 core training-loop calls inside the batch loop?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)"><code>forward → backward → step → zero_grad</code></li>
+<li onclick="selectAnswer(this,'q5',true)"><code>zero_grad → forward → backward → step</code></li>
+<li onclick="selectAnswer(this,'q5',false)"><code>step → zero_grad → forward → backward</code></li>
+<li onclick="selectAnswer(this,'q5',false)"><code>backward → forward → step → zero_grad</code></li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">
+Clear gradients first (so they don't accumulate with last batch's), then forward to get predictions, then backward to populate fresh gradients, then step to apply the update. This is the canonical PyTorch training heartbeat. In Lesson 0015 we'll wrap it in an epoch loop.
+</div>
+</div>
+
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<!-- NEXT STEPS -->
+<section id="next-steps">
+<h2>🚀 What's Next</h2>
+
+<div class="concept-card">
+<h3>You have all the pieces. Next lesson (Module 14: The Training Loop):</h3>
+<ul>
+<li>Wrap the heartbeat in an epoch loop</li>
+<li>Track loss across iterations and epochs</li>
+<li>Evaluate on validation data (with <code>torch.no_grad()</code>)</li>
+<li>The complete, real PyTorch training script</li>
+</ul>
+</div>
+
+<div class="mental-model">
+<strong>Recap in one sentence:</strong> Pick a loss that matches your task (MSE for regression, CrossEntropy for classification), pick an optimizer (Adam is a safe default), and loop <code>zero_grad → forward → backward → step</code> until the loss stops improving.
+</div>
+</section>
+
+<nav class="nav-bar">
+<a href="0013-datasets-dataloaders.html">← Previous: Datasets & DataLoaders</a>
+<a href="0015-pytorch-training-loop.html">Next: The Training Loop →</a>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0019: Tokenization — Byte-Pair Encoding</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+
+<h1>📚 Module 18, Lesson 0019: Tokenization — Byte-Pair Encoding (BPE)</h1>
+<p><em>Transformers operate on vectors of numbers, not text. The bridge between human text and model input is the <strong>tokenizer</strong> — the component that decides how to chop "unhuggable" into pieces. The choice of chopping rule changes everything downstream: model size, sequence length, multilingual ability, even bias. This lesson builds a real BPE tokenizer from scratch and trains it on a real corpus.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> A tokenizer is a <strong>compression scheme for text</strong>. Instead of representing "the" as three characters (<code>t</code>, <code>h</code>, <code>e</code>) or as one giant entry in a million-word dictionary, BPE finds a middle ground: common pieces become single tokens, rare pieces stay split. It's like learning to read — first you sound out letters, then you recognize common chunks ("th", "ing"), then whole words. BPE does this automatically by counting what's frequent.
+</div>
+
+<nav class="nav-bar">
+<a href="#why-tokenize">Why Tokenize?</a>
+<a href="#three-schemes">Three Schemes</a>
+<a href="#bpe-intuition">BPE Intuition</a>
+<a href="#math-protocol">Math Protocol</a>
+<a href="#code">Real Code</a>
+<a href="#tradeoffs">Tradeoffs</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<!-- SECTION: Why Tokenize -->
+<section id="why-tokenize">
+<h2>Why Tokenize At All?</h2>
+
+<p>Neural networks consume numbers. The first job of any NLP system is converting <code>"the cat sat"</code> into a tensor. There are three naïve options, each broken in its own way:</p>
+
+<table class="symbol-table">
+<tr><th>Scheme</th><th>Example</th><th>Vocab size</th><th>Sequence length</th></tr>
+<tr><td>Character-level</td><td><code>t,h,e, ,c,a,t, ,s,a,t</code></td><td>~100</td><td>Long (1 token per char)</td></tr>
+<tr><td>Word-level</td><td><code>the, cat, sat</code></td><td>~500,000+ for English</td><td>Short (1 token per word)</td></tr>
+<tr><td>BPE (subword)</td><td><code>the, cat, sat</code> or <code>un, hugg, able</code></td><td>~30,000–100,000</td><td>Medium</td></tr>
+</table>
+
+<div class="warning-box">
+<strong>Why word-level fails in practice:</strong> A word-level tokenizer needs an entry for every word form it might ever see. <code>run, runs, running, ran</code> are four separate vocab entries. <code>unhappiness</code> is unseen → unknown token (<code>&lt;unk&gt;</code>) → model has no idea what to do. Multiply by morphology, typos, names, code, URLs, emojis, and 100+ languages, and the vocabulary explodes to millions while coverage stays poor.
+</div>
+
+<div class="concept-card">
+<h3>Why character-level fails in practice</h3>
+<p>A character-level model treats every letter as a token. "the cat sat on the mat" becomes 22 tokens instead of 6. Sequences balloon, attention's O(n²) cost explodes, and the model has to spend its first layers just learning that <code>t-h-e</code> is a word — capacity that should go to meaning. Character models exist (we'll build one in Lesson 0023) but they're inefficient at scale.</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model — the Goldilocks insight:</strong> BPE sits between characters and words. Common words (<code>the</code>, <code>cat</code>) become single tokens (like word-level). Rare or unseen words break into <em>familiar</em> pieces (<code>unhuggable</code> → <code>un</code> + <code>hugg</code> + <code>able</code>), each of which the model has seen thousands of times. There is <strong>no &lt;unk&gt; token</strong> — any byte sequence can be represented, because BPE bottoms out at single bytes.
+</div>
+</section>
+
+<!-- SECTION: Three Schemes -->
+<section id="three-schemes">
+<h2>Three Subword Schemes — BPE, WordPiece, Unigram</h2>
+
+<p>Modern tokenizers come in three flavors. All are "subword" — they mix whole words and word fragments:</p>
+
+<div class="concept-card">
+<h3>BPE (Byte-Pair Encoding) — Sennrich et al. 2016</h3>
+<p>Start with characters (or bytes). Repeatedly find the most frequent adjacent pair in the corpus and merge it into a new token. Stop when you hit the target vocab size. Used by GPT-2/3/4, Llama, Mistral.</p>
+</div>
+
+<div class="concept-card">
+<h3>WordPiece — Schuster & Nakajima 2012 (used by BERT)</h3>
+<p>Similar to BPE but the merge criterion isn't raw frequency — it's the pair that maximizes the likelihood of the corpus under the resulting vocabulary. Merged tokens are marked with <code>##</code> when they're continuations (<code>##ing</code>).</p>
+</div>
+
+<div class="concept-card">
+<h3>Unigram — Kudo 2018 (used by SentencePiece / T5)</h3>
+<p>The reverse direction: start with a huge vocab and <em>prune</em> the tokens whose removal hurts likelihood least. Produces a probabilistic tokenizer where one input can have multiple valid tokenizations; pick the highest-probability one.</p>
+</div>
+
+<div class="warning-box">
+<strong>Key insight:</strong> The differences matter. GPT-style BPE is <em>deterministic</em> (greedy longest-match at inference). SentencePiece/Unigram is <em>probabilistic</em> (same text can tokenize differently for subword regularization — a training-time data augmentation). When you switch models, you MUST switch tokenizers — a GPT tokenizer on a BERT model produces garbage.
+</div>
+</section>
+
+<!-- SECTION: BPE Intuition -->
+<section id="bpe-intuition">
+<h2>BPE Intuition — The Merge Loop</h2>
+
+<p>Here's the entire BPE training algorithm in plain English:</p>
+
+<div class="flow-diagram">
+<div class="flow-accent">1. <strong>Split</strong> every word in the corpus into characters + an end-of-word marker (<code>&lt;/w&gt;</code>).</div>
+<div class="flow-accent">2. <strong>Count</strong> how often each adjacent character pair appears (weighted by word frequency).</div>
+<div class="flow-accent">3. <strong>Merge</strong> the most frequent pair into a single new token (e.g., <code>q</code> + <code>u</code> → <code>qu</code>).</div>
+<div class="flow-accent">4. <strong>Update</strong> all word splits to use the new merged token wherever that pair occurs.</div>
+<div class="flow-accent">5. <strong>Repeat</strong> steps 2–4 until you reach the target vocab size.</div>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model — BPE is greedy frequency mining.</strong> The first merges join the most common letter pairs (<code>th</code>, <code>he</code>, <code>in</code>). Later merges build up common suffixes (<code>ing</code>, <code>ed</code>) and finally whole common words (<code>the&lt;/w&gt;</code>, <code>and&lt;/w&gt;</code>). By the time training stops, the vocabulary is a hierarchy: rare letters at the bottom, common whole-words at the top. To tokenize a <em>new</em> word, you replay the merges in order.
+</div>
+
+<p>The end-of-word marker <code>&lt;/w&gt;</code> is crucial: it lets BPE distinguish <code>the&lt;/w&gt;</code> (the whole word "the") from <code>the</code> (the prefix, as in <code>they</code> or <code>there</code>). Without it, the tokenizer would merge "the" everywhere it appears, even mid-word.</p>
+</section>
+
+<!-- SECTION: Math Protocol -->
+<section id="math-protocol">
+<h2>5-Step Math Protocol — The BPE Merge Score</h2>
+
+<h3>Step 1 — Symbol Table</h3>
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Meaning</th></tr>
+<tr><td>w</td><td>A word type in the corpus (a unique string).</td></tr>
+<tr><td>f(w)</td><td>The frequency of word w in the corpus (a positive integer).</td></tr>
+<tr><td>split(w)</td><td>The current tokenization of w — an ordered list of tokens, e.g. <code>['l','o','w','&lt;/w&gt;']</code>.</td></tr>
+<tr><td>(t₁, t₂)</td><td>An adjacent pair of tokens appearing in some split.</td></tr>
+<tr><td>C(t₁, t₂)</td><td>The pair count: Σ over all words w containing the pair, of f(w) × (number of times the pair appears in split(w)).</td></tr>
+</table>
+
+<h3>Step 2 — Plain-English Formula</h3>
+<p><em>"At each step, find the adjacent token pair whose total weighted occurrence count across the corpus is highest, and merge it into a single new token."</em></p>
+
+<h3>Step 3 — Step-by-Step Definition of the Score</h3>
+<pre><code><span class="cm"># The score for a candidate pair (t1, t2):</span>
+C(t1, t2) = Σ<sub>w in corpus</sub>  f(w) × count<sub>split(w)</sub>(t1, t2)
+
+<span class="cm"># where count_split(w)(t1,t2) = number of positions i where</span>
+<span class="cm">#   split(w)[i] == t1 AND split(w)[i+1] == t2.</span>
+
+<span class="cm"># At each training step, pick:</span>
+argmax<sub>(t1,t2)</sub>  C(t1, t2)
+
+<span class="cm"># then replace every occurrence of (t1, t2) with the single</span>
+<span class="cm"># token (t1+t2) in all splits, and repeat.</span></pre>
+
+<h3>Step 4 — Numerical Example (from the real run below)</h3>
+<p>Corpus frequencies: <code>low: 5, lower: 2, newer: 3, newest: 3, lowest: 1</code>. Splits start as characters.</p>
+
+<pre><code><span class="cm"># Step 0: count all adjacent pairs across all words (weighted by freq)</span>
+<span class="cm">#   'l','o' appears in: low(5) + lower(2) + lowest(1) = 8 times</span>
+<span class="cm">#   'o','w' appears in: low(5) + lower(2) + lowest(1) = 8 times</span>
+<span class="cm">#   'w','e' appears in: lower(2) + newer(3) + newest(3) + lowest(1) = 9 times  ← max!</span>
+<span class="cm">#   'e','r' appears in: lower(2) + newer(3) = 5 times</span>
+<span class="cm">#   ... etc.</span>
+
+step 0: merge ('w','e')   count = 9   <span class="cm"># forms 'we'</span>
+step 1: merge ('l','o')   count = 8   <span class="cm"># forms 'lo'</span>
+step 2: merge ('n','e')   count = 6   <span class="cm"># forms 'ne'</span>
+step 3: merge ('ne','we') count = 6   <span class="cm"># forms 'newe'</span>
+step 4: merge ('lo','w')  count = 5   <span class="cm"># forms 'low'</span>
+step 5: merge ('low','&lt;/w&gt;') count = 5 <span class="cm"># forms 'low&lt;/w&gt;' — the whole word!</span></pre>
+
+<h3>Step 5 — One-Line Intuition</h3>
+<p><strong>BPE is greedy: at each step, lock in the single merge that saves the most total tokens across the corpus.</strong></p>
+
+<div class="warning-box">
+<strong>Edge case — BPE is order-sensitive.</strong> The merges are applied in the order they were learned. If you applied them out of order, you'd get different tokenizations. This is why a BPE tokenizer is defined by its <em>ordered list of merges</em>, not just its final vocabulary. Lose the merge order and the tokenizer is broken.
+</div>
+</section>
+
+<!-- SECTION: Real Code -->
+<section id="code">
+<h2>Real Code — Train a BPE Tokenizer From Scratch</h2>
+
+<p>This is the exact code that produced the numerical example. Pure Python, no libraries. Run it:</p>
+
+<pre><code><span class="cm"># Simple Byte-Pair-Encoding style tokenizer (demonstration)</span>
+<span class="kw">from</span> collections <span class="kw">import</span> Counter, defaultdict
+
+corpus = [<span class="str">"low low low low low"</span>,
+          <span class="str">"lower lower newer newer newer"</span>,
+          <span class="str">"newest newest lowest newest"</span>]
+text = <span class="str">" "</span>.join(corpus)
+
+<span class="cm"># Start with word frequencies</span>
+word_freqs = Counter(text.split())
+<span class="fn">print</span>(<span class="str">"word frequencies:"</span>, <span class="fn">dict</span>(word_freqs))
+
+<span class="cm"># Represent each word as a tuple of chars + end-of-word marker &lt;/w&gt;</span>
+splits = {w: <span class="fn">list</span>(w) + [<span class="str">'&lt;/w&gt;'</span>] <span class="kw">for</span> w <span class="kw">in</span> word_freqs}
+
+<span class="kw">def</span> <span class="fn">get_pair_stats</span>(splits, freqs):
+    pairs = defaultdict(<span class="fn">int</span>)
+    <span class="kw">for</span> word, parts <span class="kw">in</span> splits.items():
+        <span class="kw">for</span> i <span class="kw">in</span> <span class="fn">range</span>(<span class="fn">len</span>(parts)-<span class="num">1</span>):
+            pairs[(parts[i], parts[i+<span class="num">1</span>])] += freqs[word]
+    <span class="kw">return</span> pairs
+
+<span class="kw">def</span> <span class="fn">merge_pair</span>(splits, pair):
+    new_splits = {}
+    bigram = pair[<span class="num">0</span>] + pair[<span class="num">1</span>]
+    <span class="kw">for</span> word, parts <span class="kw">in</span> splits.items():
+        new_parts = []; i = <span class="num">0</span>
+        <span class="kw">while</span> i &lt; <span class="fn">len</span>(parts):
+            <span class="kw">if</span> i &lt; <span class="fn">len</span>(parts)-<span class="num">1</span> <span class="kw">and</span> (parts[i], parts[i+<span class="num">1</span>]) == pair:
+                new_parts.append(bigram); i += <span class="num">2</span>
+            <span class="kw">else</span>:
+                new_parts.append(parts[i]); i += <span class="num">1</span>
+        new_splits[word] = new_parts
+    <span class="kw">return</span> new_splits
+
+merges = []
+<span class="kw">for</span> step <span class="kw">in</span> <span class="fn">range</span>(<span class="num">6</span>):
+    pairs = <span class="fn">get_pair_stats</span>(splits, word_freqs)
+    best = <span class="fn">max</span>(pairs, key=pairs.get)
+    <span class="fn">print</span>(<span class="str">f"step {step}: merge {best} (count={pairs[best]})"</span>)
+    splits = <span class="fn">merge_pair</span>(splits, best)
+    merges.append(best)
+
+<span class="fn">print</span>(<span class="str">"\nlearned merges:"</span>, merges)</code></pre>
+
+<p><strong>Real output (this machine):</strong></p>
+
+<pre><span class="cm">word frequencies: {'low': 5, 'lower': 2, 'newer': 3, 'newest': 3, 'lowest': 1}
+
+step 0: merge ('w', 'e') (count=9)
+step 1: merge ('l', 'o') (count=8)
+step 2: merge ('n', 'e') (count=6)
+step 3: merge ('ne', 'we') (count=6)
+step 4: merge ('lo', 'w') (count=5)
+step 5: merge ('low', '</w>') (count=5)
+
+learned merges: [('w', 'e'), ('l', 'o'), ('n', 'e'), ('ne', 'we'), ('lo', 'w'), ('low', '</w>')]</span></pre>
+
+<h3>Now tokenize a NEW word by replaying the merges</h3>
+
+<pre><code><span class="kw">def</span> <span class="fn">tokenize</span>(word, merges, sep=<span class="str">'&lt;/w&gt;'</span>):
+    parts = <span class="fn">list</span>(word) + [sep]
+    <span class="kw">for</span> m <span class="kw">in</span> merges:
+        i = <span class="num">0</span>; new = []
+        <span class="kw">while</span> i &lt; <span class="fn">len</span>(parts):
+            <span class="kw">if</span> i &lt; <span class="fn">len</span>(parts)-<span class="num">1</span> <span class="kw">and</span> (parts[i], parts[i+<span class="num">1</span>]) == m:
+                new.append(m[<span class="num">0</span>]+m[<span class="num">1</span>]); i += <span class="num">2</span>
+            <span class="kw">else</span>:
+                new.append(parts[i]); i += <span class="num">1</span>
+        parts = new
+    <span class="kw">return</span> parts
+
+<span class="kw">for</span> w <span class="kw">in</span> [<span class="str">"low"</span>, <span class="str">"newer"</span>, <span class="str">"lowest"</span>, <span class="str">"never"</span>]:
+    <span class="fn">print</span>(<span class="str">f"tokenize({w!r}) -> {tokenize(w, merges)}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+
+<pre><span class="cm">tokenize('low')    -> ['low</w>']
+tokenize('newer')  -> ['newe', 'r', '</w>']
+tokenize('lowest') -> ['lo', 'we', 's', 't', '</w>']
+tokenize('never')  -> ['ne', 'v', 'e', 'r', '</w>']  # 'v' unseen, stays a char</span></pre>
+
+<div class="concept-card">
+<h3>What Just Happened?</h3>
+<ul>
+<li><strong>"low"</strong> → one token. It was frequent enough to merge all the way to a whole word.</li>
+<li><strong>"newer"</strong> → two tokens: <code>newe</code> (a learned subword) + <code>r</code>. Never seen whole, so it doesn't merge to completion.</li>
+<li><strong>"lowest"</strong> → five tokens. The corpus had it only once, so its specific merges didn't trigger. But the <em>common</em> pieces (<code>lo</code>, <code>we</code>) are reused.</li>
+<li><strong>"never"</strong> → mostly chars. <code>v</code> was never in any merge, so it stays atomic. This is the safety property: any unseen input degrades gracefully to characters, never to <code>&lt;unk&gt;</code>.</li>
+</ul>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model — the byte-level safety net.</strong> Real production BPE (GPT-2 onward) doesn't even start from characters — it starts from <strong>bytes</strong> (256 of them). This guarantees the tokenizer can represent <em>any</em> input: any text, any language, any emoji, any binary blob. There is no <code>&lt;unk&gt;</code> because every byte always has a token. The worst case for a new word is that it splits into many byte-tokens, which is slow but never fails.
+</div>
+</section>
+
+<!-- SECTION: Tradeoffs -->
+<section id="tradeoffs">
+<h2>Tradeoffs — Vocab Size vs Sequence Length</h2>
+
+<p>The tokenizer is a dial you turn before training. The setting — target vocab size — cascades into everything downstream:</p>
+
+<table class="symbol-table">
+<tr><th>Vocab size</th><th>Effect</th><th>Used by</th></tr>
+<tr><td>Small (~8k)</td><td>Long sequences (more tokens per text), small embedding table, good for code/multilingual</td><td>Early GPT-2, some multilingual models</td></tr>
+<tr><td>Medium (~32k–50k)</td><td>Balanced — the modern default</td><td>GPT-2 (50k), Llama 2 (32k), Mistral (32k)</td></tr>
+<tr><td>Large (~128k+)</td><td>Short sequences, huge embedding table, English-optimized</td><td>GPT-4 (~100k), Llama 3 (128k)</td></tr>
+</table>
+
+<div class="warning-box">
+<strong>Risks & Edge Cases:</strong>
+<ul>
+<li><strong>Token boundaries affect model behavior.</strong> "2 + 2" might tokenize as <code>[2, +, 2]</code> or <code>[2, " + ", 2]</code> depending on the tokenizer's handling of spaces. Models can fail at arithmetic purely because the tokenizer split numbers weirdly.</li>
+<li><strong>Leading-space tokens.</strong> GPT-2's BPE prepends a special marker (Ġ) to tokens that follow a space. So <code>" cat"</code> is one token (Ġcat) but <code>"cat"</code> at sentence start is a different token. This is invisible to users but hugely affects tokenization.</li>
+<li><strong>Multilingual imbalance.</strong> A tokenizer trained mostly on English will burn many tokens representing a Chinese character (which becomes 3+ byte tokens), inflating sequence length and cost for non-English text. This is a documented bias source.</li>
+<li><strong>Code is hard.</strong> Variable names like <code>getUserData</code> tokenize unpredictably. Some models add special code tokens; others suffer.</li>
+</ul>
+</div>
+
+<div class="concept-card">
+<h3>Production reality — you don't write your own</h3>
+<p>In practice you use <code>tiktoken</code> (OpenAI's BPE, used by GPT), HuggingFace <code>tokenizers</code> (Rust-backed, fast), or <code>sentencepiece</code> (Google's, used by T5/Llama). We built one from scratch here to make the algorithm concrete. The from-scratch version is ~50 lines; production versions add byte-fallback, regex pre-tokenization (split on whitespace/punctuation before BPE), normalization (lowercasing, accent stripping), and tens of thousands of pre-computed merges.</p>
+</div>
+</section>
+
+<!-- QUIZ -->
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — The Core Problem</h4>
+<p class="question">Why is a pure word-level tokenizer impractical for a general-purpose LLM?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">Words are too long for neural networks to process</li>
+<li onclick="selectAnswer(this,'q1',true)">The vocabulary would need entries for every word form, typo, name, and language — millions of tokens, with unseen words mapping to a useless &lt;unk&gt;</li>
+<li onclick="selectAnswer(this,'q1',false)">Word-level tokenizers are slower than character-level ones</li>
+<li onclick="selectAnswer(this,'q1',false)">Words can't be converted to numbers</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">
+Word-level needs a vocab entry per distinct word form (run/runs/running/ran = 4 entries), multiplied by morphology, typos, names, code, URLs, and 100+ languages. The vocab explodes to millions while any unseen word becomes &lt;unk&gt; and the model is blind to it. BPE solves this by breaking unseen words into familiar subword pieces.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — The Merge Criterion</h4>
+<p class="question">In classic BPE, which adjacent token pair is chosen for merging at each step?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">The pair with the highest product of individual token frequencies</li>
+<li onclick="selectAnswer(this,'q2',true)">The pair with the highest total weighted occurrence count across the corpus</li>
+<li onclick="selectAnswer(this,'q2',false)">The pair that appears in the most distinct words</li>
+<li onclick="selectAnswer(this,'q2',false)">A randomly chosen pair (BPE is stochastic)</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">
+Classic BPE is greedy on raw weighted frequency: C(t1,t2) = Σ f(w) × count_in_split. The pair that saves the most total tokens wins. (WordPiece uses a likelihood-based score instead; Unigram works in reverse by pruning. But vanilla BPE = raw frequency.)
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — The End-of-Word Marker</h4>
+<p class="question">Why does BPE append an <code>&lt;/w&gt;</code> marker to each word before training?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">It's required for the softmax to work</li>
+<li onclick="selectAnswer(this,'q3',false)">It marks where sentences end</li>
+<li onclick="selectAnswer(this,'q3',true)">It lets the tokenizer distinguish "the&lt;/w&gt;" (whole word "the") from "the" (the prefix in "they"/"there")</li>
+<li onclick="selectAnswer(this,'q3',false)">It's a padding token for batching</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">
+Without the marker, BPE would merge "the" everywhere it appears, including inside "they", "there", "then". The &lt;/w&gt; ties the merge to word-final position, so "the&lt;/w&gt;" becomes a token but the prefix "the" stays separate. This preserves word boundary information through the merges.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Unseen Words</h4>
+<p class="question">A BPE tokenizer trained on English encounters the word "xylophone" for the first time. What happens?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">It outputs an &lt;unk&gt; token and the model can't process it</li>
+<li onclick="selectAnswer(this,'q4',false)">It crashes with "token not in vocabulary"</li>
+<li onclick="selectAnswer(this,'q4',true)">It splits the word into whatever subword/character pieces it has learned (e.g. "x", "y", "lo", "ph", "one"), never producing &lt;unk&gt;</li>
+<li onclick="selectAnswer(this,'q4',false)">It adds the new word to the vocabulary on the fly</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">
+BPE has no &lt;unk&gt;. To tokenize a new word, you replay the learned merges in order over its characters. Whatever merges apply, apply; whatever doesn't, stays as characters (or bytes). The word gets split into familiar subword pieces the model has seen — never a single opaque unknown token. Byte-level BPE goes further: even an unseen character bottoms out at a byte token.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — System Thinking</h4>
+<p class="question">You're comparing two otherwise-identical LLMs. Model A has a vocab of 32k tokens; Model B has 128k. For the same English text, which is generally true?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">Model A produces a shorter token sequence than Model B</li>
+<li onclick="selectAnswer(this,'q5',true)">Model B produces a shorter token sequence (more whole-word tokens) but has a larger embedding table and output head</li>
+<li onclick="selectAnswer(this,'q5',false)">They produce identical token sequences; vocab size only affects memory</li>
+<li onclick="selectAnswer(this,'q5',false)">Larger vocab always means worse model quality</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">
+A larger vocab means more words fit as single tokens, so the same text needs fewer tokens (shorter sequences → less attention compute, longer effective context). The tradeoff is a bigger embedding matrix (vocab × d_model) and a bigger final softmax over vocab — both memory and compute. Llama 3 jumped to 128k partly to fit more multilingual and code tokens as single units.
+</div>
+</div>
+
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<!-- NEXT STEPS -->
+<section id="next-steps">
+<h2>🚀 What's Next</h2>
+
+<div class="concept-card">
+<h3>You now understand how text becomes tokens. In the next lesson (0020: Transformer Architecture), you'll see how those tokens flow through a full transformer:</h3>
+<ul>
+<li>Token IDs → embedding vectors (lookup table)</li>
+<li>Positional encoding — injecting order into orderless attention</li>
+<li>Multi-head attention — running attention in parallel subspaces</li>
+<li>The full encoder/decoder stack and the residual + layer-norm skeleton</li>
+</ul>
+</div>
+
+<div class="mental-model">
+<strong>Connection:</strong> A transformer is just <em>attention (Lesson 0018) applied to embeddings of tokens (this lesson), repeated many times with positional information and feed-forward layers woven in (Lesson 0020)</em>. You have two of the three pillars. The next lesson assembles them into the full architecture.
+</div>
+</section>
+
+<nav class="nav-bar">
+<a href="0018-attention-mechanism.html">← Previous: Attention Mechanism</a>
+<a href="0020-transformer-architecture.html">Next: Transformer Architecture →</a>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

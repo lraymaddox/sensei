@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0021: Fine-tuning, Transfer Learning & LoRA</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+
+<h1>📚 Module 20, Lesson 0021: Fine-tuning, Transfer Learning & LoRA</h1>
+<p><em>Nobody trains a transformer from scratch anymore — except the handful of labs with billion-dollar compute budgets. Everyone else <strong>fine-tunes</strong>: take a pre-trained model that already "knows" language, then nudge its weights for your specific task. This lesson covers why that works, why full fine-tuning is often too expensive, and how LoRA (Low-Rank Adaptation) lets you fine-tune a 7-billion-parameter model by training only 0.2% of its parameters — on a single consumer GPU.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Pre-training is like sending someone to college for four years (general knowledge, expensive, slow). Fine-tuning is a two-week onboarding at a new job (specific skills, cheap, fast). LoRA is the discovery that you don't need to rewire the whole brain for onboarding — a small set of "sticky notes" (low-rank adjustments) pasted onto the existing knowledge is enough. The college education stays frozen; only the sticky notes update.
+</div>
+
+<nav class="nav-bar">
+<a href="#transfer">Transfer Learning</a>
+<a href="#full-vs-peft">Full vs PEFT</a>
+<a href="#lora-idea">The LoRA Idea</a>
+<a href="#math">Math Protocol</a>
+<a href="#code">Real Code</a>
+<a href="#tradeoffs">Tradeoffs</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<!-- SECTION: Transfer Learning -->
+<section id="transfer">
+<h2>Transfer Learning — Why We Don't Start From Scratch</h2>
+
+<p>Training GPT-3 from scratch cost an estimated $4.6M in compute and 355 GPU-years. Training Llama 3 405B cost vastly more. Almost no one can afford this. But once a model is trained, <strong>copying it is free</strong> — the weights are just a file. Transfer learning exploits this asymmetry:</p>
+
+<div class="flow-diagram">
+<div class="flow-accent"><strong>Pre-training</strong> (expensive, done once by a big lab): train on trillions of tokens of internet text. The model learns grammar, facts, reasoning patterns, common-sense. Cost: millions of dollars.</div>
+<div class="flow-accent"><strong>Fine-tuning</strong> (cheap, done by you): start from the pre-trained weights, continue training on your task-specific data. The model specializes. Cost: dollars to hundreds of dollars.</div>
+</div>
+
+<div class="concept-card">
+<h3>What does pre-training actually teach?</h3>
+<p>A pre-trained LLM has learned: token co-occurrence statistics, syntax, common reasoning patterns, broad world knowledge, and the ability to "continue" text. It has <em>not</em> learned: your domain's vocabulary, your output format (JSON? chat?), your safety guidelines, or how to follow instructions precisely. Fine-tuning closes this gap.</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model — the frozen lake.</strong> Pre-training builds a vast frozen lake of general capability. Fine-tuning cuts a specific channel through the ice — the bulk of the knowledge is reused; only the channel is new. This is why a fine-tuned 7B model can beat a from-scratch 70B model on a narrow task: the 7B stands on the shoulders of its pre-training.
+</div>
+
+<div class="warning-box">
+<strong>Key insight — the fine-tuning data is small.</strong> Pre-training uses trillions of tokens. Fine-tuning often uses thousands to millions. This asymmetry is why fine-tuning works at all — you're not teaching new facts, you're reshaping the distribution of outputs the model produces. Show it a few thousand high-quality instruction→response pairs and it generalizes the <em>pattern</em>, not the specific examples.
+</div>
+</section>
+
+<!-- SECTION: Full vs PEFT -->
+<section id="full-vs-peft">
+<h2>Full Fine-tuning vs Parameter-Efficient Fine-tuning (PEFT)</h2>
+
+<table class="symbol-table">
+<tr><th>Method</th><th>What updates</th><th>Trainable params</th><th>Memory (7B model)</th></tr>
+<tr><td><strong>Full fine-tuning</strong></td><td>Every weight</td><td>100% (7B)</td><td>~100+ GB (weights + optimizer states + gradients)</td></tr>
+<tr><td><strong>LoRA</strong></td><td>Small rank-r matrices added to each weight</td><td>~0.1–3%</td><td>~10–20 GB</td></tr>
+<tr><td><strong>Prefix/Prompt tuning</strong></td><td>A few thousand "soft prompt" tokens prepended to input</td><td>~0.01%</td><td>~10 GB (frozen model in 4-bit)</td></tr>
+<tr><td><strong>QLoRA</strong></td><td>LoRA on top of a 4-bit quantized frozen model</td><td>~0.1%</td><td>~6 GB (fits on a consumer GPU)</td></tr>
+</table>
+
+<div class="concept-card">
+<h3>Why full fine-tuning is often impractical</h3>
+<p>Training a 7B-parameter model in fp32 needs: 7B × 4 bytes (weights) + 7B × 4 (gradients) + 7B × 8 (Adam optimizer states: momentum + variance, each fp32) = ~112 GB just for the model state, before activations. You need multiple 80GB A100s. Most practitioners don't have that. PEFT methods cut this by 10–100×.</p>
+</div>
+
+<div class="warning-box">
+<strong>Edge case — full fine-tuning can be better when:</strong> (a) your task is very different from pre-training (e.g., a new modality), (b) you have abundant task data, (c) you can afford the compute, (d) you'll deploy only that one fine-tune. LoRA's wins are <em>efficiency</em> and <em>modularity</em> (swap adapters at inference), not always raw quality. For most NLP tasks the quality gap is small; for extreme domain shift it can be meaningful.
+</div>
+</section>
+
+<!-- SECTION: LoRA Idea -->
+<section id="lora-idea">
+<h2>The LoRA Idea — Low-Rank Adaptation</h2>
+
+<p>The LoRA paper (Hu et al., 2021) made a key empirical observation: <strong>when models are fine-tuned for a specific task, the weight updates (ΔW) have low "intrinsic rank."</strong> Meaning: even though ΔW is a big d×d matrix, its useful information lives in a much lower-dimensional subspace. If that's true, we can approximate ΔW as the product of two skinny matrices.</p>
+
+<div class="flow-diagram">
+<div class="flow-accent">Original frozen weight: W (d_out × d_in), ~millions of params</div>
+<div class="flow-accent">LoRA adds: A (r × d_in) and B (d_out × r), where r << d_in, d_out</div>
+<div class="flow-accent">New effective weight: W' = W + (α/r) · B · A</div>
+<div class="flow-accent">Only A and B are trained; W stays frozen.</div>
+<div class="flow-accent">At inference, you can merge: W_merged = W + (α/r)·B·A (no extra latency), or keep adapters swappable.</div>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model — LoRA is delta compression for weight updates.</strong> The full weight change ΔW is a d×d matrix (say 4096×4096 = 16.7M numbers). LoRA hypothesizes this change lives in an r-dimensional subspace (r=8 → 65K numbers). So instead of learning 16.7M deltas, you learn two skinny matrices whose product approximates the same change. It's like JPEG compression for the "what changed" signal — you keep only the dominant directions.
+</div>
+
+<div class="warning-box">
+<strong>The clever initialization trick:</strong> LoRA initializes A with small random values and B with <strong>zeros</strong>. So at step 0, B·A = 0, meaning W' = W exactly — the adapted model starts identical to the frozen model. Training then gradually grows B away from zero, learning the task-specific delta. This zero-init is what makes LoRA a strict generalization of fine-tuning (r=d_in recovers full rank) and what makes it stable to train.
+</div>
+</section>
+
+<!-- SECTION: Math -->
+<section id="math">
+<h2>5-Step Math Protocol — The LoRA Update</h2>
+
+<h3>Step 1 — Symbol Table</h3>
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Meaning</th></tr>
+<tr><td>W</td><td>The original frozen pretrained weight matrix, shape (d_out, d_in).</td></tr>
+<tr><td>ΔW</td><td>The full weight change we'd apply in full fine-tuning (also d_out × d_in).</td></tr>
+<tr><td>r</td><td>The LoRA rank — a small integer (typically 4, 8, 16, 64). The "bottleneck" dimension.</td></tr>
+<tr><td>A</td><td>Down-projection matrix, shape (r, d_in). Trained.</td></tr>
+<tr><td>B</td><td>Up-projection matrix, shape (d_out, r). Trained (init to zero).</td></tr>
+<tr><td>α (alpha)</td><td>Scaling hyperparameter (often 2r or a fixed value like 16). Controls the magnitude of the LoRA update.</td></tr>
+<tr><td>x</td><td>The input to the layer, shape (batch, d_in).</td></tr>
+</table>
+
+<h3>Step 2 — Plain-English Formula</h3>
+<p><em>"Replace the frozen linear layer y = W·x with y = W·x + (α/r)·B·A·x, where W is frozen and only the skinny matrices A and B are trained."</em></p>
+
+<h3>Step 3 — Step-by-Step Derivation</h3>
+<pre><code><span class="cm"># Original layer (frozen):</span>
+y = W · x                          <span class="cm"># W is (d_out, d_in), x is (batch, d_in), y is (batch, d_out)</span>
+
+<span class="cm"># Hypothesis: the full weight update ΔW has low rank, i.e.</span>
+<span class="cm">#   ΔW ≈ B · A     where B is (d_out, r), A is (r, d_in), r << min(d_out, d_in)</span>
+
+<span class="cm"># Substitute into fine-tuned layer:</span>
+y' = (W + ΔW) · x
+y' = (W + B · A) · x
+y' = W · x + B · A · x             <span class="cm"># split: frozen path + trainable path</span>
+
+<span class="cm"># Add the scaling factor α/r to decouple rank from magnitude:</span>
+y' = W · x + (α/r) · B · A · x
+
+<span class="cm"># Param count comparison:</span>
+<span class="cm">#   full ΔW:    d_out × d_in     (e.g. 4096 × 4096 = 16,777,216)</span>
+<span class="cm">#   LoRA B·A:   r·d_out + r·d_in (e.g. r=8: 8·4096 + 8·4096 = 65,536)</span>
+<span class="cm">#   ratio:      65,536 / 16,777,216 = 0.39%</span></pre>
+
+<h3>Step 4 — Numerical Example (from the real code below)</h3>
+<pre><code><span class="cm"># A 4096×4096 layer (like one weight in Llama-7B):</span>
+full params  = 4096 × 4096 = 16,777,216
+
+<span class="cm"># LoRA at various ranks:</span>
+rank=  4: LoRA params =    32,768  (0.20% of full)
+rank=  8: LoRA params =    65,536  (0.39% of full)
+rank= 16: LoRA params =   131,072  (0.78% of full)
+rank= 64: LoRA params =   524,288  (3.12% of full)
+
+<span class="cm"># At init (B=0), the LoRA path contributes nothing:</span>
+max|LoRA_out - frozen_W_out| = 0.000000   <span class="cm"># exactly equal at step 0</span>
+
+<span class="cm"># After 20 fake training steps, B grows nonzero and loss drops:</span>
+loss step 0: 1.0179 -> step 19: 0.0726
+max|B| = 0.8350  (was 0 at init)</pre>
+
+<h3>Step 5 — One-Line Intuition</h3>
+<p><strong>LoRA compresses the "what changed" signal into two skinny matrices, freezing the original brain and learning only a low-rank correction.</strong></p>
+
+<div class="warning-box">
+<strong>The α/r scaling — why divide by r?</strong> If you double r, B·A has twice as many entries and (all else equal) produces roughly twice the magnitude. Dividing by r keeps the update magnitude roughly constant as you change rank, so you can sweep r without re-tuning the learning rate. α then acts as a single global "how much adaptation" knob. Common heuristic: set α = 2r or α = 16 and leave it.
+</div>
+</section>
+
+<!-- SECTION: Real Code -->
+<section id="code">
+<h2>Real Code — LoRA in PyTorch</h2>
+
+<pre><code><span class="kw">import</span> torch
+<span class="kw">import</span> torch.nn <span class="kw">as</span> nn
+torch.manual_seed(<span class="num">0</span>)
+
+<span class="cm"># Simulate a pretrained linear layer (the "frozen" base)</span>
+d_in, d_out = <span class="num">10</span>, <span class="num">8</span>
+W = nn.Linear(d_in, d_out, bias=<span class="kw">False</span>)
+W.weight.requires_grad_(<span class="kw">False</span>)  <span class="cm"># frozen pretrained weights</span>
+<span class="fn">print</span>(<span class="str">f"base W shape: {tuple(W.weight.shape)} | requires_grad: {W.weight.requires_grad}"</span>)
+
+<span class="cm"># LoRA: W' = W + (alpha/r) * B @ A, where A: r x d_in, B: d_out x r</span>
+r = <span class="num">2</span>; alpha = <span class="num">4</span>
+A = nn.Parameter(torch.randn(r, d_in) * <span class="num">0.01</span>)
+B = nn.Parameter(torch.zeros(d_out, r))  <span class="cm"># init B=0 -> LoRA starts as no-op</span>
+<span class="fn">print</span>(<span class="str">f"LoRA A: {tuple(A.shape)}, B: {tuple(B.shape)}, scaling α/r={alpha/r}"</span>)
+<span class="fn">print</span>(<span class="str">f"trainable LoRA params: {A.numel()+B.numel()} vs full W: {W.weight.numel()}"</span>)
+
+<span class="kw">def</span> <span class="fn">lora_forward</span>(x):
+    <span class="kw">return</span> W(x) + (alpha/r) * (x @ A.t() @ B.t())
+
+<span class="cm"># Verify at init: B=0 so output == frozen W output</span>
+x = torch.randn(<span class="num">3</span>, d_in)
+delta = (lora_forward(x) - W(x)).abs().max().item()
+<span class="fn">print</span>(<span class="str">f"at init (B=0), max|LoRA_out - W_out| = {delta:.6f}  (should be ~0)"</span>)
+
+<span class="cm"># One fake "training" step on LoRA params only</span>
+target = torch.randn(<span class="num">3</span>, d_out)
+opt = torch.optim.AdamW([A, B], lr=<span class="num">0.1</span>)
+losses = []
+<span class="kw">for</span> step <span class="kw">in</span> <span class="fn">range</span>(<span class="num">20</span>):
+    opt.zero_grad()
+    out = lora_forward(x)
+    loss = ((out - target)**<span class="num">2</span>).mean()
+    loss.backward(); opt.step()
+    losses.append(loss.item())
+<span class="fn">print</span>(<span class="str">f"loss step 0: {losses[0]:.4f} -> step 19: {losses[-1]:.4f}"</span>)
+<span class="fn">print</span>(<span class="str">f"B now nonzero? max|B|={B.abs().max().item():.4f}"</span>)</code></pre>
+
+<p><strong>Real output (this machine, torch 2.8.0):</strong></p>
+
+<pre><span class="cm">base W shape: (8, 10) | requires_grad: False
+LoRA A: (2, 10), B: (8, 2), scaling α/r=2.0
+trainable LoRA params: 36 vs full W: 80
+at init (B=0), max|LoRA_out - W_out| = 0.000000  (should be ~0)
+loss step 0: 1.0179 -> step 19: 0.0726
+B now nonzero? max|B|=0.8350</span></pre>
+
+<h3>Param savings at production scale</h3>
+<pre><code><span class="cm"># A real 4096x4096 layer (Llama-7B sized):</span>
+rank=  4: LoRA params=    32,768 (0.20% of full 16,777,216)
+rank=  8: LoRA params=    65,536 (0.39% of full 16,777,216)
+rank= 16: LoRA params=   131,072 (0.78% of full 16,777,216)
+rank= 64: LoRA params=   524,288 (3.12% of full 16,777,216)</span></pre>
+
+<div class="concept-card">
+<h3>What Just Happened?</h3>
+<ul>
+<li><strong>At init,</strong> B is zero, so the LoRA branch contributes nothing — the model behaves identically to the frozen base. This is the safety property.</li>
+<li><strong>During training,</strong> only A and B get gradients (W is frozen). 36 trainable params vs 80 frozen — but on a real model it's 0.2% vs 100%.</li>
+<li><strong>Loss dropped</strong> from 1.02 to 0.07 — the low-rank update was expressive enough to fit the target. This is the LoRA empirical claim made visible.</li>
+<li><strong>B grew from 0 to 0.83</strong> — the "delta" emerged from a zero start, exactly as designed.</li>
+</ul>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model — LoRA adapters are swappable personality cartridges.</strong> Because the base W is frozen and the LoRA delta is tiny (megabytes, not gigabytes), you can train many adapters for many tasks and hot-swap them at inference. One base Llama model + a "customer support" adapter + a "code review" adapter + a "medical Q&A" adapter. Loading an adapter is a matrix add; unloading is a subtract. This modularity is impossible with full fine-tuning (each fine-tune is a full 13GB copy).
+</div>
+</section>
+
+<!-- SECTION: Tradeoffs -->
+<section id="tradeoffs">
+<h2>Tradeoffs — Choosing the Rank, Where to Apply LoRA</h2>
+
+<div class="concept-card">
+<h3>Which layers get LoRA?</h3>
+<p>Standard practice: apply LoRA to the <strong>attention projection matrices</strong> (Q, K, V, O). Some recipes also add LoRA to the FFN weights (gate, up, down projections) for more capacity at higher param cost. Empirically, attention Q and V projections alone capture most of the benefit. Applying LoRA to embeddings or the LM head is optional and sometimes harmful.</p>
+</div>
+
+<div class="concept-card">
+<h3>Choosing r (the rank)</h3>
+<p>Lower r = fewer params, faster, less expressive. Higher r = more capacity, closer to full fine-tuning, more memory. The LoRA paper found r=4 or r=8 sufficient for most tasks; r=64 is used for harder domain shifts. There's diminishing returns past a task-dependent threshold.</p>
+</div>
+
+<div class="warning-box">
+<strong>Risks & Edge Cases:</strong>
+<ul>
+<li><strong>LoRA can underperform full FT on large domain shifts</strong> (e.g., adapting an English LLM to a new programming language with novel syntax). The low-rank assumption may not hold.</li>
+<li><strong>Merging changes the numerics slightly.</strong> Merging W + (α/r)BA into a single matrix is bit-exact in theory but can differ in fp16 due to accumulation order. For reproducibility, keep adapters unmerged during eval.</li>
+<li><strong>Catastrophic forgetting still happens</strong> — LoRA just makes it less severe. A heavily-trained adapter can degrade general capabilities. Mitigate with low learning rates, few epochs, and regularization (the adapter shouldn't change outputs too much).</li>
+<li><strong>QLoRA + LoRA = the consumer-GPU recipe.</strong> 4-bit quantize the frozen base (Lesson 0022), apply LoRA in bf16. This is how a 7B model fine-tunes on a single 24GB RTX 3090.</li>
+</ul>
+</div>
+</section>
+
+<!-- QUIZ -->
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — Why Transfer Learning</h4>
+<p class="question">Why do almost all practitioners fine-tune a pre-trained model instead of training from scratch?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">From-scratch training is illegal without a license</li>
+<li onclick="selectAnswer(this,'q1',true)">Pre-training costs millions in compute and requires trillions of tokens; fine-tuning reuses that investment and costs orders of magnitude less while specializing for a specific task</li>
+<li onclick="selectAnswer(this,'q1',false)">Fine-tuned models are always higher quality than from-scratch</li>
+<li onclick="selectAnswer(this,'q1',false)">Pre-trained models don't need data to fine-tune</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">
+Pre-training teaches general language capability at enormous cost (GPT-3: ~$4.6M, 355 GPU-years). Once done, the weights are free to copy. Fine-tuning continues from those weights on small task-specific data (thousands to millions of tokens, dollars of compute). You reuse the general capability and only learn the specialization. The only groups training from scratch are big labs with novel architectures or scales.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — The LoRA Hypothesis</h4>
+<p class="question">What empirical observation does LoRA (Hu et al. 2021) rely on?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">That transformers always converge faster than RNNs</li>
+<li onclick="selectAnswer(this,'q2',true)">That fine-tuning weight updates (ΔW) have low "intrinsic rank" — their useful information lives in a much lower-dimensional subspace than the full d×d matrix</li>
+<li onclick="selectAnswer(this,'q2',false)">That softmax can be replaced by a cheaper approximation</li>
+<li onclick="selectAnswer(this,'q2',false)">That all transformer weights are sparse</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">
+The core LoRA finding: during fine-tuning, the weight change ΔW (a big d_out × d_in matrix) has low intrinsic rank — its effective dimensionality is far smaller than its size. This means ΔW ≈ B·A for skinny matrices A (r × d_in) and B (d_out × r) with r << d. You learn the skinny matrices instead of the full delta, cutting trainable params by 100–1000× with minimal quality loss.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — Zero Initialization</h4>
+<p class="question">In LoRA, why is matrix B initialized to zeros (and A to small random values)?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">To make the math simpler</li>
+<li onclick="selectAnswer(this,'q3',false)">To reduce the number of random parameters</li>
+<li onclick="selectAnswer(this,'q3',true)">So that B·A = 0 at init, making the adapted model identical to the frozen base at step 0 — training then grows the delta from a known-safe starting point</li>
+<li onclick="selectAnswer(this,'q3',false)">Because zero initialization speeds up the GPU</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">
+With B=0, the LoRA branch (α/r)·B·A·x = 0, so y' = W·x exactly — the fine-tuned model starts identical to the pre-trained model. This is critical: it means LoRA is a strict generalization of "do nothing," and any adaptation must be earned by gradient descent growing B away from zero. Random init of both A and B would inject noise at step 0 and break the pre-trained behavior immediately.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Param Counting</h4>
+<p class="question">For a 4096×4096 weight matrix adapted with LoRA at rank r=8, how many trainable parameters does LoRA add?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">8</li>
+<li onclick="selectAnswer(this,'q4',false)">4096</li>
+<li onclick="selectAnswer(this,'q4',true)">65,536 (r×d_in + r×d_out = 8×4096 + 8×4096 = 65,536) — about 0.39% of the full 16.7M</li>
+<li onclick="selectAnswer(this,'q4',false)">16,777,216 (same as full fine-tuning)</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">
+A is shape (r, d_in) = (8, 4096) = 32,768 params. B is shape (d_out, r) = (4096, 8) = 32,768 params. Total = 65,536. The frozen W has 16,777,216 params. So LoRA trains 0.39% of the parameters. Across a 7B model with hundreds of such layers, this is the difference between needing 8× A100s (full FT) and fitting on one consumer GPU (QLoRA).
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — System Thinking</h4>
+<p class="question">You want to deploy ONE base 7B model that can serve three different tasks: customer support, code review, and medical Q&A. Why is LoRA particularly well-suited for this?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">LoRA models are always more accurate than full fine-tunes</li>
+<li onclick="selectAnswer(this,'q5',true)">Each task's LoRA adapter is tiny (MBs not GBs) and can be hot-swapped at inference via a matrix add/subtract — one frozen base + three swappable adapters, instead of three full 13GB model copies</li>
+<li onclick="selectAnswer(this,'q5',false)">LoRA automatically detects which task the user wants</li>
+<li onclick="selectAnswer(this,'q5',false)">LoRA models don't need GPUs to run</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">
+This is LoRA's killer feature: modularity. The frozen base is ~13GB (in fp16). Each LoRA adapter is ~10–50MB. You load the base once and swap adapters per request: W + (α/r)·B_support·A_support for support queries, then subtract and add the code-review adapter, etc. Three full fine-tunes would be 3×13GB = 39GB of duplicated weights. Three adapters on one base is 13GB + 3×50MB ≈ 13.15GB. That's why production LLM serving increasingly uses adapter routing.
+</div>
+</div>
+
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<!-- NEXT STEPS -->
+<section id="next-steps">
+<h2>🚀 What's Next</h2>
+
+<div class="concept-card">
+<h3>You can now adapt a pre-trained model cheaply. In the next lesson (0022: Quantization), you'll learn:</h3>
+<ul>
+<li>How to shrink a 13GB model to ~3GB by reducing weight precision (fp32 → int8 → 4-bit)</li>
+<li>The absmax quantization scheme and why scaling matters</li>
+<li>Group quantization and NF4 — the schemes behind QLoRA</li>
+<li>Why quantized models lose almost no quality while fitting on consumer hardware</li>
+</ul>
+</div>
+
+<div class="mental-model">
+<strong>The efficiency stack:</strong> LoRA (this lesson) cuts <em>training</em> cost. Quantization (next lesson) cuts <em>memory and inference</em> cost. Combined as QLoRA, they let you fine-tune and run a 7B model on a single consumer GPU — the democratization of LLMs. You're learning the exact toolkit that made open-source LLMs viable outside big labs.
+</div>
+</section>
+
+<nav class="nav-bar">
+<a href="0020-transformer-architecture.html">← Previous: Transformer Architecture</a>
+<a href="0022-quantization.html">Next: Quantization →</a>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

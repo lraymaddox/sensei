@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensei — Lesson 0015: The PyTorch Training Loop</title>
+<link rel="stylesheet" href="../assets/sensei.css">
+</head>
+<body>
+
+<h1>📚 Module 14, Lesson 0015: The PyTorch Training Loop</h1>
+<p><em>Everything comes together here. You have a model (0012), a data pipeline (0013), a loss function, and an optimizer (0014). Now we wrap them in the loop that actually <strong>trains</strong> — the most important 10 lines of code in all of PyTorch. Every model from a toy regressor to GPT-4 uses this same skeleton.</em></p>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> The training loop is a <strong>furnace</strong>. You shovel in batches of data (the fuel), the model makes predictions and the loss function measures how wrong they are (the heat), the optimizer adjusts the weights (the forging), and you repeat. One pass through all the data is one <em>epoch</em> — one shift at the furnace. You keep shoveling until the loss stops dropping. That's training.
+</div>
+
+<nav class="nav-bar">
+<a href="#anatomy">Anatomy</a>
+<a href="#full-loop">The Full Loop</a>
+<a href="#real-run">Real Run</a>
+<a href="#epoch">Epochs</a>
+<a href="#eval">Eval & no_grad</a>
+<a href="#diagnostics">Diagnostics</a>
+<a href="#quiz">Quiz</a>
+</nav>
+
+<!-- SECTION: Anatomy -->
+<section id="anatomy">
+<h2>Anatomy of One Training Step</h2>
+
+<p>From Lesson 0014, the heartbeat — repeated once per batch:</p>
+
+<pre><code>optimizer.<span class="fn">zero_grad</span>()         <span class="cm"># 1. forget old gradients</span>
+pred  = model(xb)               <span class="cm"># 2. forward: input -> prediction</span>
+loss  = loss_fn(pred, yb)       <span class="cm"># 3. score: how wrong?</span>
+loss.<span class="fn">backward</span>()              <span class="cm"># 4. compute fresh gradients</span>
+optimizer.<span class="fn">step</span>()               <span class="cm"># 5. nudge weights downhill</span></code></pre>
+
+<p>Now we wrap this in two more loops: one over <strong>batches</strong> (inside an epoch), and one over <strong>epochs</strong> (the outer loop). The structure is always nested: <code>epoch → batch → step</code>.</p>
+
+<div class="warning-box">
+<strong>Key insight:</strong> The 5-line heartbeat is the <em>only</em> place weights actually change. The outer epoch loop and the batch loop just control <em>how often</em> and <em>on what data</em> the heartbeat runs. If your model isn't learning, the bug is almost always in these 5 lines — usually a missing <code>zero_grad</code>, a wrong loss function, or a learning rate that's too high/low.
+</div>
+</section>
+
+<!-- SECTION: Full Loop -->
+<section id="full-loop">
+<h2>The Full Training Loop</h2>
+
+<p>Here's the complete, idiomatic PyTorch training loop. We'll train a tiny model to learn <code>y = 2x + 1</code> from noisy data:</p>
+
+<pre><code><span class="kw">import</span> torch
+<span class="kw">import</span> torch.nn <span class="kw">as</span> nn
+<span class="kw">from</span> torch.utils.data <span class="kw">import</span> TensorDataset, DataLoader
+
+torch.<span class="fn">manual_seed</span>(<span class="num">42</span>)
+
+<span class="cm"># --- Data: y = 2x + 1 + noise ---</span>
+<span class="kw">N</span> = <span class="num">200</span>
+<span class="kw">X</span> = torch.<span class="fn">linspace</span>(-<span class="num">3</span>, <span class="num">3</span>, N).<span class="fn">unsqueeze</span>(<span class="num">1</span>)        <span class="cm"># shape (N, 1)</span>
+<span class="kw">y</span> = <span class="num">2</span> * X + <span class="num">1</span> + <span class="num">0.3</span> * torch.<span class="fn">randn</span>(N, <span class="num">1</span>)          <span class="cm"># shape (N, 1)</span>
+<span class="kw">ds</span> = <span class="fn">TensorDataset</span>(X, y)
+<span class="kw">loader</span> = <span class="fn">DataLoader</span>(ds, batch_size=<span class="num">32</span>, shuffle=<span class="kw">True</span>)
+
+<span class="cm"># --- Model, loss, optimizer ---</span>
+<span class="kw">model</span>     = nn.<span class="fn">Sequential</span>(nn.<span class="fn">Linear</span>(<span class="num">1</span>, <span class="num">1</span>))
+<span class="kw">loss_fn</span>   = nn.<span class="fn">MSELoss</span>()
+<span class="kw">optimizer</span> = torch.optim.<span class="fn">SGD</span>(model.<span class="fn">parameters</span>(), lr=<span class="num">0.05</span>)
+
+<span class="fn">print</span>(<span class="str">f"init params: w={model[0].weight.item():.4f}, b={model[0].bias.item():.4f}"</span>)
+
+<span class="cm"># --- The loop ---</span>
+<span class="kw">EPOCHS</span> = <span class="num">30</span>
+<span class="kw">for</span> epoch <span class="kw">in</span> <span class="fn">range</span>(EPOCHS):
+    epoch_loss = <span class="num">0.0</span>
+    n_batches = <span class="num">0</span>
+    <span class="kw">for</span> xb, yb <span class="kw">in</span> loader:                  <span class="cm"># batch loop</span>
+        optimizer.<span class="fn">zero_grad</span>()
+        pred  = model(xb)
+        loss  = loss_fn(pred, yb)
+        loss.<span class="fn">backward</span>()
+        optimizer.<span class="fn">step</span>()
+        epoch_loss += loss.<span class="fn">item</span>()
+        n_batches  += <span class="num">1</span>
+    <span class="kw">if</span> epoch == <span class="num">0</span> <span class="kw">or</span> (epoch + <span class="num">1</span>) % <span class="num">5</span> == <span class="num">0</span>:
+        <span class="fn">print</span>(<span class="str">f"  epoch {epoch+1:2d}: loss = {epoch_loss/n_batches:.4f}"</span>)</code></pre>
+</section>
+
+<!-- SECTION: Real Run -->
+<section id="real-run">
+<h2>Real Run — Watch It Learn</h2>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">init params: w=0.1447, b=-0.2590
+  epoch  1: loss = 3.9451
+  epoch  5: loss = 0.0901
+  epoch 10: loss = 0.0874
+  epoch 15: loss = 0.0832
+  epoch 20: loss = 0.0839
+  epoch 25: loss = 0.0826
+  epoch 30: loss = 0.0928
+
+After training:
+learned w = 1.9907  (true 2.0)
+learned b = 1.0238  (true 1.0)</span></pre>
+
+<p>Look at that trajectory:</p>
+<ul>
+<li><strong>Epoch 1:</strong> loss 3.94 — the random init weights are nowhere near the true <code>y = 2x + 1</code>.</li>
+<li><strong>Epoch 5:</strong> loss 0.09 — already 40× smaller. Most of the learning happens in the first few epochs.</li>
+<li><strong>Epochs 10-30:</strong> loss oscillates around 0.08 — we've hit the noise floor. The data has <code>0.3</code> std noise, so the irreducible MSE is roughly <code>0.3² = 0.09</code>. We cannot beat that — the model has learned everything learnable.</li>
+<li><strong>Final params:</strong> <code>w = 1.9907</code> (true 2.0), <code>b = 1.0238</code> (true 1.0). Off by less than 2.5%.</li>
+</ul>
+
+<div class="concept-card">
+<h3>The Noise Floor</h3>
+<p>The loss didn't go to zero, and it shouldn't have. The data was generated as <code>y = 2x + 1 + 0.3·noise</code>. Even a perfect model can't predict the noise — its best possible MSE is the variance of the noise itself, about <code>0.3² = 0.09</code>. Our trained model sits right at that floor. <strong>If your training loss goes to exactly 0, you're overfitting</strong> — memorizing the noise, not learning the pattern.</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> Training loss has two components: <strong>signal loss</strong> (the model is wrong about the underlying pattern — this should go to ~0) and <strong>noise loss</strong> (the model is wrong about random fluctuations — this is irreducible). Good training drives signal loss down while leaving noise loss alone. Overfitting is when the model starts fitting the noise, dragging total loss below the noise floor <em>on training data</em> while validation loss rises.
+</div>
+</section>
+
+<!-- SECTION: Epoch -->
+<section id="epoch">
+<h2>What's an Epoch? — Math Protocol</h2>
+
+<!-- MATH PROTOCOL -->
+<p><strong>1. Symbol table:</strong></p>
+<table class="symbol-table">
+<tr><th>Symbol</th><th>Meaning</th></tr>
+<tr><td><code>N</code></td><td>total training samples</td></tr>
+<tr><td><code>B</code></td><td>batch size</td></tr>
+<tr><td><code>E</code></td><td>number of epochs</td></tr>
+<tr><td><code>⌈⌉</code></td><td>ceiling — round up to next integer</td></tr>
+<tr><td><code>steps</code></td><td>total optimizer steps (parameter updates)</td></tr>
+</table>
+
+<p><strong>2. Plain-English formula:</strong> One epoch is one full pass through the dataset. Total training steps = epochs × batches-per-epoch.</p>
+
+<p><strong>3. Step-by-step derivation:</strong></p>
+<pre><span class="cm">batches per epoch   = ⌈N / B⌉
+total steps         = E · ⌈N / B⌉</span></pre>
+
+<p><strong>4. Numerical example</strong> — our run above:</p>
+<pre><span class="cm">N = 200, B = 32, E = 30
+batches per epoch   = ⌈200/32⌉ = ⌈6.25⌉ = 7
+total steps         = 30 · 7 = 210 optimizer updates
+total samples seen  = 30 · 200 = 6000 (each sample seen 30 times)</span></pre>
+
+<p><strong>5. One-line intuition:</strong> An epoch is "one lap around the track"; total steps is "how many times you adjusted your stride." A 1M-sample dataset with batch 256 sees each sample once per epoch in ~4000 steps.</p>
+
+<div class="warning-box">
+<strong>Edge case — too many epochs overfits.</strong> Each extra epoch is another chance for the model to memorize the training noise. The classic symptom: train loss keeps dropping while <em>validation</em> loss starts rising. Always hold out a validation set and use <strong>early stopping</strong> — save the model when val loss is lowest, and stop training when it's been rising for N epochs.
+</div>
+</section>
+
+<!-- SECTION: Eval -->
+<section id="eval">
+<h2>Inference: torch.no_grad() and model.eval()</h2>
+
+<p>After training, you want to use the model — make predictions on new data. Two things change vs. training:</p>
+
+<pre><code><span class="kw">model</span>.<span class="fn">eval</span>()                              <span class="cm"># 1. switch to inference mode</span>
+<span class="kw">test_x</span> = torch.<span class="fn">tensor</span>([[<span class="num">0.0</span>], [<span class="num">1.0</span>], [<span class="num">2.0</span>]])
+<span class="kw">with</span> torch.<span class="fn">no_grad</span>():                       <span class="cm"># 2. skip autograd graph</span>
+    <span class="kw">preds</span> = model(test_x)
+<span class="fn">print</span>(<span class="str">f"predictions:  {preds.flatten().tolist()}"</span>)
+<span class="fn">print</span>(<span class="str">f"true values:  {(2*test_x+1).flatten().tolist()}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">test inputs:  [0.0, 1.0, 2.0]
+predictions:  [1.0238, 3.0146, 5.0053]
+true values:  [1.0, 3.0, 5.0]</span></pre>
+
+<p>Off by ~2% — the model generalized. Now the two switches:</p>
+
+<h3>model.eval() vs model.train()</h3>
+<p>Modules have a training flag that some layers respect:</p>
+<ul>
+<li><strong>Dropout</strong>: in <code>train()</code>, randomly zeros activations; in <code>eval()</code>, passes everything through.</li>
+<li><strong>BatchNorm</strong>: in <code>train()</code>, updates running statistics from each batch; in <code>eval()</code>, uses frozen statistics.</li>
+</ul>
+
+<pre><code><span class="fn">print</span>(<span class="str">f"model.training (after eval()) = {model.training}"</span>)
+model.<span class="fn">train</span>()
+<span class="fn">print</span>(<span class="str">f"model.training (after train()) = {model.training}"</span>)</code></pre>
+
+<p><strong>Real output:</strong></p>
+<pre><span class="cm">model.training (after eval()) = False
+model.training (after train()) = True</span></pre>
+
+<h3>torch.no_grad()</h3>
+<p>This is a context manager that disables autograd. During inference you don't need gradients, so skipping the graph saves memory and time:</p>
+
+<pre><span class="cm">Building the autograd graph costs memory + time.
+During inference you don't need gradients — no_grad skips the graph entirely.
+Typical speedup: 1.5-3x, and huge memory savings on big models.</span></pre>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> <code>model.eval()</code> and <code>torch.no_grad()</code> answer different questions. <code>eval()</code> says "<em>layers</em>, behave as if we're testing" (Dropout off, BatchNorm frozen). <code>no_grad()</code> says "<em>autograd</em>, don't bother tracking this computation." You need both for correct, efficient inference — they're not substitutes. And remember to call <code>model.train()</code> again before resuming training.
+</div>
+
+<div class="warning-box">
+<strong>🚨 The #1 inference bug:</strong> Forgetting <code>model.eval()</code> before a validation loop. If your model has Dropout or BatchNorm, validation loss will look <em>terrible</em> (Dropout is randomly killing activations) or <em>silently wrong</em> (BatchNorm is using train-mode stats). The model is fine; the flag is wrong. Always pair eval loops with <code>model.eval()</code> + <code>torch.no_grad()</code>, then restore <code>model.train()</code>.
+</div>
+</section>
+
+<!-- SECTION: Diagnostics -->
+<section id="diagnostics">
+<h2>Reading the Loss Curve — Diagnostics</h2>
+
+<table class="symbol-table">
+<tr><th>Symptom</th><th>Likely cause</th><th>Fix</th></tr>
+<tr><td>Loss is <code>NaN</code> immediately</td><td>Learning rate way too high, or numerical overflow</td><td>Drop <code>lr</code> by 10×; check for <code>log(0)</code> in loss</td></tr>
+<tr><td>Loss plateaus high</td><td>Learning rate too low, or model too small for the task</td><td>Increase <code>lr</code> 3×, add capacity</td></tr>
+<tr><td>Train loss ↓ but val loss ↑</td><td>Overfitting</td><td>Early stopping, dropout, weight decay, more data</td></tr>
+<tr><td>Loss barely decreases</td><td>Wrong loss function, unscaled inputs, dead ReLUs</td><td>Verify loss matches task; normalize inputs; check activations</td></tr>
+<tr><td>Loss oscillates wildly</td><td>Batch too small or lr too high</td><td>Increase batch size, decrease lr</td></tr>
+</table>
+
+<div class="concept-card">
+<h3>The Standard Validation Pattern</h3>
+<pre><code><span class="kw">with</span> torch.<span class="fn">no_grad</span>():
+    model.<span class="fn">eval</span>()
+    val_loss = <span class="num">0</span>
+    <span class="kw">for</span> xb, yb <span class="kw">in</span> val_loader:
+        pred = model(xb)
+        val_loss += loss_fn(pred, yb).<span class="fn">item</span>()
+    <span class="fn">print</span>(<span class="str">f"val loss = {val_loss / len(val_loader)}"</span>)
+model.<span class="fn">train</span>()  <span class="cm"># restore training mode</span></code></pre>
+<p>Three things to notice: (1) <code>no_grad()</code> wraps the whole loop, (2) <code>.item()</code> extracts the scalar from a 0-d tensor so we can sum Python floats, (3) we restore <code>train()</code> at the end so the next epoch's training is correct.</p>
+</div>
+
+<div class="mental-model">
+<strong>Mental Model:</strong> A healthy training curve looks like a <strong>ski slope</strong> — steep drop in the first few epochs (the model is finding the gross structure), then a long gentle run toward the noise floor (fine-tuning). If your curve looks like a heartbeat (oscillating), a cliff (sudden NaN), or a flatline (no learning), something is wrong. Always print the loss every epoch — eyeballing the curve catches 80% of bugs.
+</div>
+
+<div class="warning-box">
+<strong>Risks & Edge Cases:</strong>
+<ul>
+<li><strong><code>.item()</code> matters.</strong> Summing 0-d tensors without <code>.item()</code> builds a growing computation graph in memory (each loss retains its history). Always call <code>.item()</code> when logging — it detaches and converts to a plain Python float.</li>
+<li><strong>Seeds for reproducibility.</strong> Run the same code twice and you'll get slightly different results unless you seed. <code>torch.manual_seed(42)</code> seeds weight init <em>and</em> DataLoader shuffling. We used it above — that's how we can quote exact numbers.</li>
+<li><strong>Shuffling reseeds per epoch.</strong> Even with a fixed seed, the shuffle order differs each epoch (by design). If you need bit-exact reproducibility across epochs, use a <code>torch.Generator</code>.</li>
+</ul>
+</div>
+</section>
+
+<!-- QUIZ -->
+<section id="quiz">
+<h2>🎯 Knowledge Check</h2>
+
+<div id="sensei-quiz-banner" style="background: var(--blue-bg); padding: 0.5rem 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+<strong>Score: <span id="sensei-score">0</span> / <span id="sensei-total">0</span></strong>
+</div>
+
+<div class="quiz-card" data-quiz="q1">
+<h4>Q1 — Loop Structure</h4>
+<p class="question">In the standard PyTorch training loop, what's the correct nesting order (outermost to innermost)?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q1',false)">batch → step → epoch</li>
+<li onclick="selectAnswer(this,'q1',true)">epoch → batch → step</li>
+<li onclick="selectAnswer(this,'q1',false)">step → epoch → batch</li>
+<li onclick="selectAnswer(this,'q1',false)">batch → epoch → step</li>
+</ul>
+<div class="quiz-explanation" id="q1-exp">
+The outer loop iterates epochs (full passes over the data). Inside each epoch, you iterate batches from the DataLoader. Inside each batch, you run the 5-line heartbeat (zero_grad, forward, backward, step). One step = one optimizer update; one epoch = many steps; training = many epochs.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q2">
+<h4>Q2 — Reading the Run</h4>
+<p class="question">In our real run, training loss went from 3.94 (epoch 1) to ~0.08 (epoch 30) and stayed there. The data was generated as <code>y = 2x + 1 + 0.3·noise</code>. Why didn't the loss go to 0?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q2',false)">The model underfit — we needed more epochs</li>
+<li onclick="selectAnswer(this,'q2',true)">The noise adds an irreducible MSE of ~0.09; the model learned everything learnable</li>
+<li onclick="selectAnswer(this,'q2',false)">The learning rate was too low to converge fully</li>
+<li onclick="selectAnswer(this,'q2',false)">SGD can't reach zero loss; only Adam can</li>
+</ul>
+<div class="quiz-explanation" id="q2-exp">
+The noise has variance ~0.09, which is the minimum possible MSE — even a perfect predictor can't forecast random noise. The model sat right at that floor with learned params <code>w=1.99, b=1.02</code> (true 2.0, 1.0). If loss <em>had</em> gone to 0, it would mean the model was memorizing noise — overfitting.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q3">
+<h4>Q3 — The Two Inference Switches</h4>
+<p class="question">Which is correct for running validation during training?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q3',false)">Only <code>torch.no_grad()</code> — that's enough</li>
+<li onclick="selectAnswer(this,'q3',false)">Only <code>model.eval()</code> — that disables gradients</li>
+<li onclick="selectAnswer(this,'q3',true)">Both: <code>model.eval()</code> (for Dropout/BatchNorm behavior) <em>and</em> <code>torch.no_grad()</code> (to skip the autograd graph)</li>
+<li onclick="selectAnswer(this,'q3',false)">Neither — just call the model directly</li>
+</ul>
+<div class="quiz-explanation" id="q3-exp">
+They do different things. <code>eval()</code> switches <em>layer behavior</em> (Dropout passes through, BatchNorm uses running stats). <code>no_grad()</code> disables the <em>autograd graph</em> (memory + speed). You need both. Forgetting <code>eval()</code> with Dropout makes val loss look terrible; forgetting <code>no_grad()</code> wastes memory. Then restore <code>model.train()</code> before the next epoch.
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q4">
+<h4>Q4 — Step Count</h4>
+<p class="question">Dataset of 1000 samples, batch_size=25, training for 10 epochs. How many optimizer steps total?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q4',false)">10</li>
+<li onclick="selectAnswer(this,'q4',false)">40</li>
+<li onclick="selectAnswer(this,'q4',true)">400</li>
+<li onclick="selectAnswer(this,'q4',false)">1000</li>
+</ul>
+<div class="quiz-explanation" id="q4-exp">
+Batches per epoch = ⌈1000/25⌉ = 40. Total steps = 10 epochs × 40 batches = 400 optimizer updates. Each step is one <code>optimizer.step()</code> call. Total samples seen = 10 × 1000 = 10,000 (each sample visited 10 times).
+</div>
+</div>
+
+<div class="quiz-card" data-quiz="q5">
+<h4>Q5 — The Logging Footgun</h4>
+<p class="question">Why must you call <code>.item()</code> when summing per-batch losses for logging?</p>
+<ul class="quiz-options">
+<li onclick="selectAnswer(this,'q5',false)">It's purely cosmetic — <code>.item()</code> just formats the number nicely</li>
+<li onclick="selectAnswer(this,'q5',true)">Without <code>.item()</code>, each loss retains its computation graph and the running sum leaks memory across batches</li>
+<li onclick="selectAnswer(this,'q5',false)"><code>.item()</code> is required to convert the loss to a number you can add</li>
+<li onclick="selectAnswer(this,'q5',false)">It's only needed on GPU; on CPU it's a no-op</li>
+</ul>
+<div class="quiz-explanation" id="q5-exp">
+A 0-d loss tensor with <code>requires_grad=True</code> holds a reference to its computation graph. Summing these without <code>.item()</code> keeps every graph alive — memory grows until OOM. <code>.item()</code> detaches and returns a plain Python float. Same reason to use it on any metric you log.
+</div>
+</div>
+
+<div style="text-align: center; margin: 2rem 0;">
+<button onclick="resetQuiz()" style="background: var(--surface); color: var(--accent); border: 1px solid var(--border); padding: 0.75rem 1.5rem; border-radius: 4px; cursor: pointer; font-family: inherit;">Reset Quiz</button>
+</div>
+</section>
+
+<!-- NEXT STEPS -->
+<section id="next-steps">
+<h2>🚀 What's Next</h2>
+
+<div class="concept-card">
+<h3>You can now train a model end-to-end. Next lesson (Module 15: From-Scratch vs PyTorch):</h3>
+<ul>
+<li>Side-by-side: the same network in NumPy (Track 1) vs PyTorch (Track 2)</li>
+<li>What the framework actually hides from you</li>
+<li>Line-count and readability comparison</li>
+<li>When you might still want the from-scratch version</li>
+</ul>
+</div>
+
+<div class="mental-model">
+<strong>Recap in one sentence:</strong> The training loop is <code>for epoch: for batch: zero_grad → forward → backward → step</code>, run until the loss hits the noise floor; switch to <code>eval()</code> + <code>no_grad()</code> for inference, and back to <code>train()</code> for the next epoch.
+</div>
+</section>
+
+<nav class="nav-bar">
+<a href="0014-loss-functions-optimizers.html">← Previous: Loss & Optimizers</a>
+<a href="0016-from-scratch-vs-pytorch.html">Next: From-Scratch vs PyTorch →</a>
+</nav>
+
+<script src="../assets/quiz.js"></script>
+</body>
+</html>
