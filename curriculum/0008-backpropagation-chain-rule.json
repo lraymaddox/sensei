@@ -1,0 +1,201 @@
+{
+ "title": "Backpropagation — The Chain Rule in Practice",
+ "module": 7,
+ "number": 8,
+ "track": "Track 1: Foundations",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>How neural networks learn from mistakes. This is the algorithm that makes everything possible.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Imagine you're a chef adjusting a recipe. The soup came out too salty. Which ingredient do you adjust, and by how much? You trace backwards: taste → saltiness → salt → salt shaker. Backpropagation is exactly this — it traces the error backwards through the network to figure out which weights to adjust and by how much.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "chain-rule",
+   "title": "The Chain Rule — The Math That Makes Learning Possible",
+   "blocks": [
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Plain English</th></tr>\n<tr><td>L</td><td>The loss — how wrong the prediction was</td></tr>\n<tr><td>y<sub>pred</sub></td><td>What the network predicted</td></tr>\n<tr><td>y<sub>true</sub></td><td>The correct answer</td></tr>\n<tr><td>W</td><td>A weight matrix (what we're adjusting)</td></tr>\n<tr><td>b</td><td>A bias vector</td></tr>\n<tr><td>z</td><td>The pre-activation: W·x + b</td></tr>\n<tr><td>a</td><td>The activation: relu(z) or sigmoid(z)</td></tr>\n<tr><td>∂L/∂W</td><td>The gradient of loss with respect to W — how much to change W</td></tr>\n<tr><td>∂L/∂a</td><td>How the loss changes when the activation changes</td></tr>\n<tr><td>∂a/∂z</td><td>How the activation changes when the pre-activation changes (the derivative of the activation function)</td></tr>\n<tr><td>∂z/∂W</td><td>How the pre-activation changes when W changes (this is just the input x)</td></tr>\n</table>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Plain-English Formula</h3>\n<p>The chain rule says: \"If A affects B, and B affects C, then the effect of A on C is the effect of A on B times the effect of B on C.\" In math:</p>\n<p><code>∂L/∂W = ∂L/∂a × ∂a/∂z × ∂z/∂W</code></p>\n<p>In plain English: \"How much to adjust W = how wrong we are × how sensitive the activation is × how much W contributed to the pre-activation.\"</p>\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Step-by-Step Derivation</h3>\n<ol>\n<li><strong>Loss</strong>: <code>L = ½(y<sub>pred</sub> - y<sub>true</sub>)²</code></li>\n<li><strong>Gradient of loss w.r.t. prediction</strong>: <code>∂L/∂y<sub>pred</sub> = (y<sub>pred</sub> - y<sub>true</sub>)</code> (derivative of ½x² = x)</li>\n<li><strong>Gradient through sigmoid</strong>: <code>∂a/∂z = σ(z) × (1 - σ(z))</code> where σ is sigmoid</li>\n<li><strong>Gradient through ReLU</strong>: <code>∂a/∂z = 1 if z &gt; 0, else 0</code></li>\n<li><strong>Chain</strong>: <code>∂L/∂z = ∂L/∂a × ∂a/∂z</code></li>\n<li><strong>Gradient w.r.t. weights</strong>: <code>∂L/∂W = ∂L/∂z × x</code> (because z = W·x + b, so ∂z/∂W = x)</li>\n<li><strong>Gradient w.r.t. bias</strong>: <code>∂L/∂b = ∂L/∂z</code> (because ∂z/∂b = 1)</li>\n</ol>\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Numerical Example</h3>\n<p>Suppose: <code>y<sub>pred</sub> = 0.558</code>, <code>y<sub>true</sub> = 1.0</code>, sigmoid activation, input <code>x = [0.5, 0.3]</code>:</p>\n<ul>\n<li><code>∂L/∂y<sub>pred</sub> = 0.558 - 1.0 = -0.442</code></li>\n<li><code>∂a/∂z = 0.558 × (1 - 0.558) = 0.247</code></li>\n<li><code>∂L/∂z = -0.442 × 0.247 = -0.109</code></li>\n<li><code>∂L/∂W = -0.109 × [0.5, 0.3] = [-0.055, -0.033]</code></li>\n</ul>\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>One-line intuition:</strong> The gradient tells each weight: \"you contributed this much to the error, adjust by this much.\"</p>"
+    }
+   ]
+  },
+  {
+   "id": "forward-backward",
+   "title": "Forward & Backward Pass — Real Code",
+   "blocks": [
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np\n\nnp.random.seed(<span class=\"num\">42</span>)\nX = np.array([<span class=\"num\">0.5</span>, <span class=\"num\">0.3</span>])\nW1 = np.random.randn(<span class=\"num\">3</span>, <span class=\"num\">2</span>) * <span class=\"num\">0.5</span>; b1 = np.zeros(<span class=\"num\">3</span>)\nW2 = np.random.randn(<span class=\"num\">1</span>, <span class=\"num\">3</span>) * <span class=\"num\">0.5</span>; b2 = np.zeros(<span class=\"num\">1</span>)\ny_true = <span class=\"num\">1.0</span>\n\n<span class=\"cm\"># --- FORWARD PASS ---</span>\nz1 = W1 @ X + b1; a1 = np.maximum(<span class=\"num\">0</span>, z1)  <span class=\"cm\"># ReLU</span>\nz2 = W2 @ a1 + b2; y_pred = <span class=\"num\">1</span>/(<span class=\"num\">1</span>+np.exp(-z2))  <span class=\"cm\"># Sigmoid</span>\nloss = <span class=\"num\">0.5</span> * (y_pred - y_true)**<span class=\"num\">2</span>\n<span class=\"fn\">print</span>(<span class=\"str\">f'y_pred: {y_pred}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'loss: {loss[0]:.6f}'</span>)</code></pre>",
+     "source": "import numpy as np\n\nnp.random.seed(42)\nX = np.array([0.5, 0.3])\nW1 = np.random.randn(3, 2) * 0.5; b1 = np.zeros(3)\nW2 = np.random.randn(1, 3) * 0.5; b2 = np.zeros(1)\ny_true = 1.0\n\n# --- FORWARD PASS ---\nz1 = W1 @ X + b1; a1 = np.maximum(0, z1)  # ReLU\nz2 = W2 @ a1 + b2; y_pred = 1/(1+np.exp(-z2))  # Sigmoid\nloss = 0.5 * (y_pred - y_true)**2\nprint(f'y_pred: {y_pred}')\nprint(f'loss: {loss[0]:.6f}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">y_pred: [0.55761058]\nloss: 0.097854</span></pre>",
+     "source": "y_pred: [0.55761058]\nloss: 0.097854"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># --- BACKWARD PASS ---</span>\ndL_dy = (y_pred - y_true)[<span class=\"num\">0</span>]                    <span class=\"cm\"># ∂L/∂y_pred</span>\ndy_dz2 = (y_pred * (<span class=\"num\">1</span> - y_pred))[<span class=\"num\">0</span>]          <span class=\"cm\"># sigmoid derivative</span>\ndL_dz2 = dL_dy * dy_dz2                      <span class=\"cm\"># ∂L/∂z2</span>\ndL_dW2 = dL_dz2 * a1                         <span class=\"cm\"># ∂L/∂W2 = ∂L/∂z2 × a1</span>\ndL_db2 = dL_dz2                              <span class=\"cm\"># ∂L/∂b2 = ∂L/∂z2</span>\n\ndL_da1 = W2.flatten() * dL_dz2               <span class=\"cm\"># ∂L/∂a1 = W2ᵀ × ∂L/∂z2</span>\ndL_dz1 = dL_da1 * ((z1 &gt; <span class=\"num\">0</span>).astype(float))   <span class=\"cm\"># ReLU derivative</span>\ndL_dW1 = np.outer(dL_dz1, X)                 <span class=\"cm\"># ∂L/∂W1 = ∂L/∂z1 × X</span>\ndL_db1 = dL_dz1                              <span class=\"cm\"># ∂L/∂b1 = ∂L/∂z1</span>\n\n<span class=\"fn\">print</span>(<span class=\"str\">f'dL/dW2: {dL_dW2}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'dL/dW1:\\n{dL_dW1}'</span>)</code></pre>",
+     "source": "# --- BACKWARD PASS ---\ndL_dy = (y_pred - y_true)[0]                    # ∂L/∂y_pred\ndy_dz2 = (y_pred * (1 - y_pred))[0]          # sigmoid derivative\ndL_dz2 = dL_dy * dy_dz2                      # ∂L/∂z2\ndL_dW2 = dL_dz2 * a1                         # ∂L/∂W2 = ∂L/∂z2 × a1\ndL_db2 = dL_dz2                              # ∂L/∂b2 = ∂L/∂z2\n\ndL_da1 = W2.flatten() * dL_dz2               # ∂L/∂a1 = W2ᵀ × ∂L/∂z2\ndL_dz1 = dL_da1 * ((z1 > 0).astype(float))   # ReLU derivative\ndL_dW1 = np.outer(dL_dz1, X)                 # ∂L/∂W1 = ∂L/∂z1 × X\ndL_db1 = dL_dz1                              # ∂L/∂b1 = ∂L/∂z1\n\nprint(f'dL/dW2: {dL_dW2}')\nprint(f'dL/dW1:\\n{dL_dW1}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">dL/dW2: [-0.01128819 -0.04260144 -0.        ]\ndL/dW1:\n[[-0.04308451 -0.0258507 ]\n [-0.02093736 -0.01256242]\n [ 0.          0.        ]]</span></pre>",
+     "source": "dL/dW2: [-0.01128819 -0.04260144 -0.        ]\ndL/dW1:\n[[-0.04308451 -0.0258507 ]\n [-0.02093736 -0.01256242]\n [ 0.          0.        ]]"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Notice the third row of <code>dL/dW1</code> is all zeros. That's because the third neuron's pre-activation was negative (z1[2] = -0.094), so ReLU killed it. Its gradient is 0 — it doesn't learn this step. This is the dying ReLU problem in action.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "update",
+   "title": "Weight Update — Making the Loss Go Down",
+   "blocks": [
+    {
+     "type": "code",
+     "html": "<pre><code>lr = <span class=\"num\">0.1</span>  <span class=\"cm\"># learning rate</span>\nW2_new = W2 - lr * dL_dW2.reshape(<span class=\"num\">1</span>,-<span class=\"num\">1</span>)\nW1_new = W1 - lr * dL_dW1\n\n<span class=\"cm\"># Recompute loss</span>\nz1n = W1_new @ X + b1; a1n = np.maximum(<span class=\"num\">0</span>, z1n)\nz2n = W2_new @ a1n + b2; ypn = <span class=\"num\">1</span>/(<span class=\"num\">1</span>+np.exp(-z2n))\nlossn = <span class=\"num\">0.5</span> * (ypn - y_true)**<span class=\"num\">2</span>\n<span class=\"fn\">print</span>(<span class=\"str\">f'Old loss: {loss[0]:.6f} → New loss: {lossn[0]:.6f}'</span>)</code></pre>",
+     "source": "lr = 0.1  # learning rate\nW2_new = W2 - lr * dL_dW2.reshape(1,-1)\nW1_new = W1 - lr * dL_dW1\n\n# Recompute loss\nz1n = W1_new @ X + b1; a1n = np.maximum(0, z1n)\nz2n = W2_new @ a1n + b2; ypn = 1/(1+np.exp(-z2n))\nlossn = 0.5 * (ypn - y_true)**2\nprint(f'Old loss: {loss[0]:.6f} → New loss: {lossn[0]:.6f}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Old loss: 0.097854 → New loss: 0.095256\nLoss decreased: True</span></pre>",
+     "source": "Old loss: 0.097854 → New loss: 0.095256\nLoss decreased: True"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>What Just Happened?</h3>\n<ol>\n<li>Forward pass computed a prediction (0.558) and measured the loss (0.098)</li>\n<li>Backward pass computed gradients for every weight and bias</li>\n<li>Weight update: <code>W_new = W_old - lr × gradient</code> — move in the opposite direction of the gradient</li>\n<li>Recomputed: loss dropped from 0.098 to 0.095 — the network is learning!</li>\n</ol>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Risks &amp; Edge Cases:</strong>\n<ul>\n<li><strong>Learning rate too high</strong>: If lr is too large, you overshoot the minimum and loss can increase or diverge.</li>\n<li><strong>Learning rate too low</strong>: Training is too slow to be practical.</li>\n<li><strong>Gradient explosion</strong>: In deep networks, gradients can grow exponentially. Fix: gradient clipping.</li>\n<li><strong>Gradient vanishing</strong>: With sigmoid/tanh, gradients shrink to nothing in deep networks. Fix: use ReLU.</li>\n<li><strong>Numerical instability</strong>: Computing sigmoid's derivative as <code>σ(1-σ)</code> can underflow. PyTorch handles this internally.</li>\n</ul>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Backpropagation is just the chain rule, applied systematically. You start at the output (the loss), and work backwards, computing \"how much did this weight contribute to the error?\" at every step. The chain rule is the vehicle, the gradient is the direction, and the learning rate is the step size.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>You can now do a full forward + backward pass. Next: The Training Loop</h3>\n<p>Lesson 0009 puts it all together — the training loop. Forward pass → compute loss → backward pass → update weights → repeat for thousands of iterations. We'll solve the XOR problem — a classic that requires a hidden layer.</p>\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Chain Rule",
+   "question": "The chain rule states ∂L/∂W = ∂L/∂a × ∂a/∂z × ∂z/∂W. What does ∂z/∂W equal when z = W·x + b?",
+   "options": [
+    "The bias b",
+    "The input x",
+    "The activation a",
+    "The loss L"
+   ],
+   "correct": 1,
+   "explain": "Since z = W·x + b, the derivative of z with respect to W is just x. This is why the gradient for weights is always proportional to the input: ∂L/∂W = ∂L/∂z × x. Weights connected to larger inputs get larger gradients.",
+   "explain_html": "Since z = W·x + b, the derivative of z with respect to W is just x. This is why the gradient for weights is always proportional to the input: ∂L/∂W = ∂L/∂z × x. Weights connected to larger inputs get larger gradients.\n"
+  },
+  {
+   "category": "Q2 — ReLU Gradient",
+   "question": "In the backward pass, one row of dL/dW1 was all zeros. Why?",
+   "options": [
+    "The input was zero for that neuron",
+    "The neuron's pre-activation was negative, so ReLU's derivative was 0",
+    "The learning rate was too small",
+    "The weight was initialized to zero"
+   ],
+   "correct": 1,
+   "explain": "ReLU's derivative is 1 when z > 0 and 0 when z ≤ 0. The third neuron had z1[2] = -0.094 (negative), so its gradient was zeroed out. This is the \"dying ReLU\" — the neuron doesn't learn on this step. If it's always negative, it's permanently dead.",
+   "explain_html": "ReLU's derivative is 1 when z &gt; 0 and 0 when z ≤ 0. The third neuron had z1[2] = -0.094 (negative), so its gradient was zeroed out. This is the \"dying ReLU\" — the neuron doesn't learn on this step. If it's always negative, it's permanently dead.\n"
+  },
+  {
+   "category": "Q3 — Weight Update",
+   "question": "After one weight update with lr=0.1, the loss decreased from 0.098 to 0.095. What happens if you set lr=10.0?",
+   "options": [
+    "The loss decreases 100x faster",
+    "The loss likely increases — you overshoot the minimum",
+    "The loss stays the same — the gradient is the same",
+    "Training completes instantly"
+   ],
+   "correct": 1,
+   "explain": "The gradient is a local approximation. Small steps stay in the valid region. A huge step (lr=10) jumps past the minimum entirely, landing somewhere worse. This is the \"overshooting\" problem. Finding the right learning rate is one of the most important hyperparameter choices.",
+   "explain_html": "The gradient is a local approximation. Small steps stay in the valid region. A huge step (lr=10) jumps past the minimum entirely, landing somewhere worse. This is the \"overshooting\" problem. Finding the right learning rate is one of the most important hyperparameter choices.\n"
+  },
+  {
+   "category": "Q4 — Sigmoid Derivative",
+   "question": "The sigmoid derivative is σ(z) × (1 - σ(z)). What is the maximum value this can take?",
+   "options": [
+    "1.0",
+    "0.25 (at z=0)",
+    "0.5 (at z=1)",
+    "Unbounded"
+   ],
+   "correct": 1,
+   "explain": "σ(0) = 0.5, so the derivative at z=0 is 0.5 × 0.5 = 0.25. This is the maximum. In deep networks, each layer multiplies the gradient by at most 0.25, so after 10 layers the gradient is at most 0.25^10 ≈ 0.0000001. This is the \"vanishing gradient\" problem — the reason ReLU (whose derivative is 1 for positive z) is preferred for hidden layers.",
+   "explain_html": "σ(0) = 0.5, so the derivative at z=0 is 0.5 × 0.5 = 0.25. This is the maximum. In deep networks, each layer multiplies the gradient by at most 0.25, so after 10 layers the gradient is at most 0.25^10 ≈ 0.0000001. This is the \"vanishing gradient\" problem — the reason ReLU (whose derivative is 1 for positive z) is preferred for hidden layers.\n"
+  },
+  {
+   "category": "Q5 — System Thinking",
+   "question": "If you remove the activation function between two layers (making it purely linear), what happens to backpropagation?",
+   "options": [
+    "Backpropagation breaks — no gradients can flow",
+    "Gradients flow but the network can only learn linear mappings — no benefit from depth",
+    "Training becomes faster because there's less computation",
+    "The loss becomes zero immediately"
+   ],
+   "correct": 1,
+   "explain": "Without activation functions, the forward pass is W2 @ (W1 @ x) = (W2 @ W1) @ x — a single linear transformation. Backprop still works, but the network can only represent linear relationships regardless of depth. The whole point of stacking layers is to compose nonlinear transformations. Without activations, depth is wasted.",
+   "explain_html": "Without activation functions, the forward pass is W2 @ (W1 @ x) = (W2 @ W1) @ x — a single linear transformation. Backprop still works, but the network can only represent linear relationships regardless of depth. The whole point of stacking layers is to compose nonlinear transformations. Without activations, depth is wasted.\n"
+  }
+ ],
+ "prev": 7,
+ "next": 9,
+ "repairs": [],
+ "file": "0008-backpropagation-chain-rule.html",
+ "heading": "📚 Module 7, Lesson 0008: Backpropagation — The Chain Rule in Practice"
+}

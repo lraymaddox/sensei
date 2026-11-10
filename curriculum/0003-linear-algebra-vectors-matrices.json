@@ -1,0 +1,337 @@
+{
+ "title": "Linear Algebra — Vectors & Matrices",
+ "module": 2,
+ "number": 3,
+ "track": "Track 1: Foundations",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>The data structures of neural networks. Every layer is a matrix; every input is a vector; every prediction is a dot product.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> A vector is an arrow — it has direction and length. A matrix is a machine that bends space — it transforms input vectors into output vectors. A neural network is a <em>sequence</em> of such machines, each learned from data.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "vectors",
+   "title": "Vectors — Arrows with Direction and Length",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>A vector is an ordered list of numbers, but geometrically it's an <em>arrow</em> from the origin to a point in space. The <strong>length</strong> (or <em>magnitude</em>, or <em>norm</em>) measures how long the arrow is.</p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Name</th><th>Meaning</th></tr>\n<tr><td><strong>v</strong></td><td>vector</td><td>An ordered list of numbers, drawn as an arrow</td></tr>\n<tr><td>‖v‖</td><td>norm / magnitude</td><td>The length of the arrow (L2 norm)</td></tr>\n<tr><td>v̂ (v-hat)</td><td>unit vector</td><td>A vector with length 1 — pure direction</td></tr>\n<tr><td>· (dot)</td><td>dot product</td><td>How much two vectors \"align\"</td></tr>\n<tr><td>A</td><td>matrix</td><td>A grid of numbers — a vector-transforming machine</td></tr>\n</table>"
+    },
+    {
+     "type": "text",
+     "html": "<p>The <strong>L2 norm</strong> (Euclidean length) of a vector uses the Pythagorean theorem — the same one from high school geometry:</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Formula:</strong> ‖v‖ = √(v₁² + v₂² + … + vₙ²)</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>5-step math protocol:</strong></p>"
+    },
+    {
+     "type": "text",
+     "html": "<ol>\n<li><strong>Symbol table:</strong> ‖·‖ = L2 norm, √ = square root, vᵢ = the i-th component of v</li>\n<li><strong>Plain English:</strong> Square each component, sum them, take the square root. This is the straight-line distance from origin to the vector's tip.</li>\n<li><strong>Derivation:</strong> For <code>v = [3, 4]</code>: ‖v‖² = 3² + 4² = 9 + 16 = 25, then ‖v‖ = √25 = 5.</li>\n<li><strong>Numerical example:</strong> v = [3, 4] → ‖v‖ = 5. (This is the classic 3-4-5 right triangle.)</li>\n<li><strong>Intuition:</strong> The norm is the vector's \"size.\" Normalizing (dividing by it) gives a pure-direction unit vector.</li>\n</ol>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np\n\n<span class=\"kw\">v</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">3.0</span>, <span class=\"num\">4.0</span>])\n<span class=\"fn\">print</span>(<span class=\"str\">f'v = {v}, v.shape = {v.shape}'</span>)\n\n<span class=\"cm\"># Manual computation</span>\n<span class=\"kw\">mag</span> = np.<span class=\"fn\">sqrt</span>(np.<span class=\"fn\">sum</span>(v ** <span class=\"num\">2</span>))\n<span class=\"fn\">print</span>(<span class=\"str\">f'np.sqrt(sum(v**2)) = {mag}'</span>)\n\n<span class=\"cm\"># NumPy built-in</span>\n<span class=\"fn\">print</span>(<span class=\"str\">f'np.linalg.norm(v) = {np.linalg.norm(v)}'</span>)\n\n<span class=\"cm\"># Unit vector (normalize)</span>\n<span class=\"kw\">u</span> = v / np.linalg.norm(v)\n<span class=\"fn\">print</span>(<span class=\"str\">f'unit vector u = {u}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'||u|| = {np.linalg.norm(u):.4f}'</span>)</code></pre>",
+     "source": "import numpy as np\n\nv = np.array([3.0, 4.0])\nprint(f'v = {v}, v.shape = {v.shape}')\n\n# Manual computation\nmag = np.sqrt(np.sum(v ** 2))\nprint(f'np.sqrt(sum(v**2)) = {mag}')\n\n# NumPy built-in\nprint(f'np.linalg.norm(v) = {np.linalg.norm(v)}')\n\n# Unit vector (normalize)\nu = v / np.linalg.norm(v)\nprint(f'unit vector u = {u}')\nprint(f'||u|| = {np.linalg.norm(u):.4f}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">v = [3. 4.], v.shape = (2,)\nnp.sqrt(sum(v**2)) = 5.0\nnp.linalg.norm(v) = 5.0\nunit vector u = [0.6 0.8]\n||u|| = 1.0000</span></pre>",
+     "source": "v = [3. 4.], v.shape = (2,)\nnp.sqrt(sum(v**2)) = 5.0\nnp.linalg.norm(v) = 5.0\nunit vector u = [0.6 0.8]\n||u|| = 1.0000"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Think of a vector <code>[0.6, 0.8]</code> as a compass direction. It points \"northeast-ish.\" The unit vector strips away magnitude and keeps only direction. When we compute <em>attention</em> in transformers, we compare directions — which is why we normalize.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "dot-product",
+   "title": "The Dot Product — Alignment of Two Arrows",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>The dot product is the <strong>single most important operation</strong> in all of neural networks. Every neuron computes one. Here's its geometric meaning:</p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Name</th><th>Meaning</th></tr>\n<tr><td>**a** · **b**</td><td>dot product</td><td>Multiply matching components, sum the results</td></tr>\n<tr><td>θ (theta)</td><td>angle</td><td>The angle between two vectors</td></tr>\n<tr><td>cos(θ)</td><td>cosine</td><td>Measures alignment: 1=parallel, 0=perpendicular, -1=opposite</td></tr>\n</table>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Formula (algebraic):</strong> **a** · **b** = a₁b₁ + a₂b₂ + … + aₙbₙ</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Formula (geometric):</strong> **a** · **b** = ‖a‖ ‖b‖ cos(θ)</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>5-step math protocol for the geometric form:</strong></p>"
+    },
+    {
+     "type": "text",
+     "html": "<ol>\n<li><strong>Symbol table:</strong> ‖a‖, ‖b‖ = magnitudes, θ = angle between arrows, cos = cosine function</li>\n<li><strong>Plain English:</strong> The dot product equals the product of lengths times the cosine of the angle between them. Cosine measures how aligned they are.</li>\n<li><strong>Derivation:</strong> If two unit vectors point the same way, cos(0°)=1, dot=1. If perpendicular, cos(90°)=0, dot=0. If opposite, cos(180°)=-1, dot=-1.</li>\n<li><strong>Numerical example:</strong> <code>[1,0]·[0,1]</code> = 0 (perpendicular). <code>[1,0]·[1,1]</code> = 1 (45° apart, cos45°≈0.707, ×‖[1,1]‖=√2≈1.414 → 0.707×1.414=1).</li>\n<li><strong>Intuition:</strong> The dot product is a <em>similarity score</em>. High positive = aligned, zero = unrelated, negative = opposed.</li>\n</ol>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">a</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">1.0</span>, <span class=\"num\">2.0</span>, <span class=\"num\">3.0</span>])\n<span class=\"kw\">b</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">4.0</span>, <span class=\"num\">5.0</span>, <span class=\"num\">6.0</span>])\n<span class=\"fn\">print</span>(<span class=\"str\">f'np.dot(a, b) = {np.dot(a, b)}'</span>)\n<span class=\"cm\"># Manual: 1*4 + 2*5 + 3*6 = 4 + 10 + 18 = 32</span>\n\n<span class=\"cm\"># Geometric meaning: angle between vectors</span>\n<span class=\"kw\">v1</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">1.0</span>, <span class=\"num\">0.0</span>])  <span class=\"cm\"># pointing right</span>\n<span class=\"kw\">v2</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">0.0</span>, <span class=\"num\">1.0</span>])  <span class=\"cm\"># pointing up</span>\n<span class=\"kw\">cos_angle</span> = np.<span class=\"fn\">dot</span>(v1, v2) / (np.linalg.norm(v1) * np.linalg.norm(v2))\n<span class=\"fn\">print</span>(<span class=\"str\">f'angle between v1,v2 = {np.degrees(np.arccos(cos_angle)):.1f} degrees'</span>)</code></pre>",
+     "source": "a = np.array([1.0, 2.0, 3.0])\nb = np.array([4.0, 5.0, 6.0])\nprint(f'np.dot(a, b) = {np.dot(a, b)}')\n# Manual: 1*4 + 2*5 + 3*6 = 4 + 10 + 18 = 32\n\n# Geometric meaning: angle between vectors\nv1 = np.array([1.0, 0.0])  # pointing right\nv2 = np.array([0.0, 1.0])  # pointing up\ncos_angle = np.dot(v1, v2) / (np.linalg.norm(v1) * np.linalg.norm(v2))\nprint(f'angle between v1,v2 = {np.degrees(np.arccos(cos_angle)):.1f} degrees')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">np.dot(a, b) = 32.0\nManual: 1*4 + 2*5 + 3*6 = 4 + 10 + 18 = 32\n\nangle between v1,v2 = 90.0 degrees (perpendicular)\nFor v3 = [1,1] (45 deg): dot=1.0, angle=45.0 degrees</span></pre>",
+     "source": "np.dot(a, b) = 32.0\nManual: 1*4 + 2*5 + 3*6 = 4 + 10 + 18 = 32\n\nangle between v1,v2 = 90.0 degrees (perpendicular)\nFor v3 = [1,1] (45 deg): dot=1.0, angle=45.0 degrees"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> In a neuron, the dot product <code>w·x</code> asks: \"how much does the input <code>x</code> align with what this neuron is 'looking for' (its weights <code>w</code>)?\" A large positive dot product means \"strong match.\" This is why neural networks can detect patterns — each neuron is a directional template, and the dot product measures fit.\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> The dot product is zero for <em>perpendicular</em> vectors. In high dimensions (like a 64-pixel image = 64-dimensional vector), \"perpendicular\" means \"completely unrelated.\" A well-trained neuron's weights are perpendicular to inputs it should ignore, and aligned with inputs it should detect.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "matrices",
+   "title": "Matrices — Grids That Transform Vectors",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>A matrix is a 2D grid of numbers. Geometrically, it's a <em>transformation</em>: it takes an input vector and produces an output vector, possibly changing both direction and length. A neural network weight matrix transforms features into predictions.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">A</span> = np.<span class=\"fn\">array</span>([[<span class=\"num\">1</span>, <span class=\"num\">2</span>, <span class=\"num\">3</span>],\n              [<span class=\"num\">4</span>, <span class=\"num\">5</span>, <span class=\"num\">6</span>]])\n<span class=\"kw\">B</span> = np.<span class=\"fn\">array</span>([[<span class=\"num\">7</span>, <span class=\"num\">8</span>],\n              [<span class=\"num\">9</span>, <span class=\"num\">10</span>],\n              [<span class=\"num\">11</span>, <span class=\"num\">12</span>]])\n<span class=\"fn\">print</span>(<span class=\"str\">f'A.shape = {A.shape}, B.shape = {B.shape}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'A.T (transpose) =\\n{A.T}'</span>)</code></pre>",
+     "source": "A = np.array([[1, 2, 3],\n              [4, 5, 6]])\nB = np.array([[7, 8],\n              [9, 10],\n              [11, 12]])\nprint(f'A.shape = {A.shape}, B.shape = {B.shape}')\nprint(f'A.T (transpose) =\\n{A.T}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">A.shape = (2, 3), B.shape = (3, 2)\nA =\n[[1 2 3]\n [4 5 6]]\nA.T (transpose) =\n[[1 4]\n [2 5]\n [3 6]]</span></pre>",
+     "source": "A.shape = (2, 3), B.shape = (3, 2)\nA =\n[[1 2 3]\n [4 5 6]]\nA.T (transpose) =\n[[1 4]\n [2 5]\n [3 6]]"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Shape Convention: (rows, columns)</h3>\n<p>A matrix with shape <code>(2, 3)</code> has 2 rows and 3 columns. The <strong>transpose</strong> (<code>A.T</code>) flips rows and columns → <code>(3, 2)</code>. Transposes matter in ML: if <code>W</code> maps 3 inputs to 2 outputs, then <code>W</code> is <code>(2,3)</code> and <code>W.T</code> is <code>(3,2)</code>. We'll use transposes constantly in backpropagation.</p>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "matmul",
+   "title": "Matrix Multiplication — Batched Dot Products",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Matrix multiplication is the operation that makes neural networks efficient. It's not element-wise — it's a collection of dot products.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Formula:</strong> If <code>C = A @ B</code>, then <code>C[i,j] = sum(A[i,:] * B[:,j])</code> — the dot product of row <code>i</code> of A with column <code>j</code> of B.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>5-step math protocol:</strong></p>"
+    },
+    {
+     "type": "text",
+     "html": "<ol>\n<li><strong>Symbol table:</strong> <code>@</code> = matrix multiply, <code>A[i,:]</code> = i-th row, <code>B[:,j]</code> = j-th column</li>\n<li><strong>Plain English:</strong> Each entry of the result is a dot product: one row of A dotted with one column of B.</li>\n<li><strong>Shape rule:</strong> <code>(m,n) @ (n,p) = (m,p)</code>. The inner dimensions must match.</li>\n<li><strong>Numerical example:</strong> <code>C[0,0] = A[0,:]·B[:,0] = 1×7 + 2×9 + 3×11 = 58</code>.</li>\n<li><strong>Intuition:</strong> Matrix multiply is \"apply many dot products at once.\" It's how a layer computes all neuron outputs simultaneously.</li>\n</ol>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">A</span> = np.<span class=\"fn\">array</span>([[<span class=\"num\">1</span>, <span class=\"num\">2</span>, <span class=\"num\">3</span>],\n              [<span class=\"num\">4</span>, <span class=\"num\">5</span>, <span class=\"num\">6</span>]])  <span class=\"cm\"># (2,3)</span>\n<span class=\"kw\">B</span> = np.<span class=\"fn\">array</span>([[<span class=\"num\">7</span>, <span class=\"num\">8</span>],\n              [<span class=\"num\">9</span>, <span class=\"num\">10</span>],\n              [<span class=\"num\">11</span>, <span class=\"num\">12</span>]])  <span class=\"cm\"># (3,2)</span>\n<span class=\"kw\">C</span> = A @ B\n<span class=\"fn\">print</span>(<span class=\"str\">f'A @ B =\\n{C}'</span>)\n<span class=\"cm\"># C[0,0] = 1*7 + 2*9 + 3*11 = 58</span>\n<span class=\"cm\"># C[0,1] = 1*8 + 2*10 + 3*12 = 64</span></code></pre>",
+     "source": "A = np.array([[1, 2, 3],\n              [4, 5, 6]])  # (2,3)\nB = np.array([[7, 8],\n              [9, 10],\n              [11, 12]])  # (3,2)\nC = A @ B\nprint(f'A @ B =\\n{C}')\n# C[0,0] = 1*7 + 2*9 + 3*11 = 58\n# C[0,1] = 1*8 + 2*10 + 3*12 = 64"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">A @ B =\n[[ 58  64]\n [139 154]]\nManual C[0,0] = 1*7 + 2*9 + 3*11 = 58\nManual C[0,1] = 1*8 + 2*10 + 3*12 = 64\nManual C[1,0] = 4*7 + 5*9 + 6*11 = 139\nManual C[1,1] = 4*8 + 5*10 + 6*12 = 154</span></pre>",
+     "source": "A @ B =\n[[ 58  64]\n [139 154]]\nManual C[0,0] = 1*7 + 2*9 + 3*11 = 58\nManual C[0,1] = 1*8 + 2*10 + 3*12 = 64\nManual C[1,0] = 4*7 + 5*9 + 6*11 = 139\nManual C[1,1] = 4*8 + 5*10 + 6*12 = 154"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Risks &amp; Edge Cases:</strong>\n<ul>\n<li><strong>Shape mismatch:</strong> <code>(2,3) @ (2,3)</code> raises <code>ValueError</code>. Inner dims must match: <code>(m,n) @ (n,p)</code>.</li>\n<li><strong>Not commutative:</strong> <code>A @ B ≠ B @ A</code> in general. Order matters. <code>A @ B</code> has shape <code>(m,p)</code> but <code>B @ A</code> may not even be defined.</li>\n<li><strong>Element-wise vs. matmul:</strong> <code>A * B</code> is element-wise (Hadamard). <code>A @ B</code> is matrix multiply. They look similar but are completely different operations. Getting these mixed up is a top-5 ML bug.</li>\n</ul>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "layers",
+   "title": "Neural Network Layers = Matrix Multiply",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Here's the payoff. A neural network layer with 2 inputs and 3 outputs is <em>literally</em> a matrix multiply:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># Weight matrix: 3 neurons, each with 2 weights</span>\n<span class=\"kw\">W</span> = np.<span class=\"fn\">array</span>([[ <span class=\"num\">0.5</span>, <span class=\"num\">-0.3</span>],\n              [<span class=\"num\">0.8</span>,  <span class=\"num\">0.2</span>],\n              [<span class=\"num\">-0.1</span>, <span class=\"num\">0.9</span>]])  <span class=\"cm\"># shape (3, 2): 3 outputs, 2 inputs</span>\n<span class=\"kw\">x</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">1.0</span>, <span class=\"num\">2.0</span>])             <span class=\"cm\"># shape (2,): one input vector</span>\n\n<span class=\"kw\">y</span> = W @ x                          <span class=\"cm\"># shape (3,): 3 neuron outputs</span>\n<span class=\"fn\">print</span>(<span class=\"str\">f'W @ x = {y}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'This is a layer: 2 inputs -&gt; 3 outputs'</span>)</code></pre>",
+     "source": "# Weight matrix: 3 neurons, each with 2 weights\nW = np.array([[ 0.5, -0.3],\n              [0.8,  0.2],\n              [-0.1, 0.9]])  # shape (3, 2): 3 outputs, 2 inputs\nx = np.array([1.0, 2.0])             # shape (2,): one input vector\n\ny = W @ x                          # shape (3,): 3 neuron outputs\nprint(f'W @ x = {y}')\nprint(f'This is a layer: 2 inputs -> 3 outputs')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">W @ x = [-0.1  1.2  1.7]\nThis is a layer: 2 inputs -&gt; 3 outputs</span></pre>",
+     "source": "W @ x = [-0.1  1.2  1.7]\nThis is a layer: 2 inputs -> 3 outputs"
+    },
+    {
+     "type": "text",
+     "html": "<p>And with a <strong>batch</strong> of inputs (the real-world case):</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">X</span> = np.<span class=\"fn\">array</span>([[<span class=\"num\">1.0</span>, <span class=\"num\">2.0</span>],     <span class=\"cm\"># 3 samples, 2 features each</span>\n              [<span class=\"num\">3.0</span>, <span class=\"num\">4.0</span>],\n              [<span class=\"num\">5.0</span>, <span class=\"num\">6.0</span>]])  <span class=\"cm\"># shape (3, 2)</span>\n\n<span class=\"kw\">Z</span> = X @ W.T                        <span class=\"cm\"># (3,2) @ (2,3) = (3,3)</span>\n<span class=\"fn\">print</span>(<span class=\"str\">f'Z = X @ W.T =\\n{Z}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'Z.shape = {Z.shape}  (3 samples, 3 neurons)'</span>)</code></pre>",
+     "source": "X = np.array([[1.0, 2.0],     # 3 samples, 2 features each\n              [3.0, 4.0],\n              [5.0, 6.0]])  # shape (3, 2)\n\nZ = X @ W.T                        # (3,2) @ (2,3) = (3,3)\nprint(f'Z = X @ W.T =\\n{Z}')\nprint(f'Z.shape = {Z.shape}  (3 samples, 3 neurons)')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Z = X @ W.T =\n[[-0.1  1.2  1.7]\n [ 0.3  3.2  3.3]\n [ 0.7  5.2  4.9]]\nZ.shape = (3, 3)  (3 samples, 3 neurons)</span></pre>",
+     "source": "Z = X @ W.T =\n[[-0.1  1.2  1.7]\n [ 0.3  3.2  3.3]\n [ 0.7  5.2  4.9]]\nZ.shape = (3, 3)  (3 samples, 3 neurons)"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> One matrix multiply processed <strong>3 samples × 3 neurons = 9 dot products</strong> in a single operation. In a real network, it's thousands of samples × thousands of neurons, all in one <code>@</code>. This is why GPUs are so good at neural networks — they're essentially matrix-multiply engines with thousands of parallel cores.\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Identity Matrix</h3>\n<p>The identity matrix <code>I</code> (ones on diagonal, zeros elsewhere) is the \"do nothing\" transformation: <code>A @ I = A</code>. It's the matrix equivalent of multiplying by 1. We mention it because in backpropagation, certain operations reduce to identity-like behavior.</p>\n</div>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">I</span> = np.<span class=\"fn\">eye</span>(<span class=\"num\">3</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'I =\\n{I}'</span>)\n<span class=\"kw\">M</span> = np.<span class=\"fn\">array</span>([[<span class=\"num\">1</span>,<span class=\"num\">2</span>,<span class=\"num\">3</span>],[<span class=\"num\">4</span>,<span class=\"num\">5</span>,<span class=\"num\">6</span>],[<span class=\"num\">7</span>,<span class=\"num\">8</span>,<span class=\"num\">9</span>]])\n<span class=\"fn\">print</span>(<span class=\"str\">f'M @ I =\\n{M @ I}'</span>)  <span class=\"cm\"># unchanged</span></code></pre>",
+     "source": "I = np.eye(3)\nprint(f'I =\\n{I}')\nM = np.array([[1,2,3],[4,5,6],[7,8,9]])\nprint(f'M @ I =\\n{M @ I}')  # unchanged"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">I =\n[[1. 0. 0.]\n [0. 1. 0.]\n [0. 0. 1.]]\nM @ I =\n[[1. 2. 3.]\n [4. 5. 6.]\n [7. 8. 9.]]</span></pre>",
+     "source": "I =\n[[1. 0. 0.]\n [0. 1. 0.]\n [0. 0. 1.]]\nM @ I =\n[[1. 2. 3.]\n [4. 5. 6.]\n [7. 8. 9.]]"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>You now understand vectors, matrices, and how layers compute. Next (Module 3: Calculus), you'll learn:</h3>\n<ul>\n<li>Derivatives — how fast a function changes (the \"slope\" at a point)</li>\n<li>The gradient — a vector of partial derivatives pointing uphill</li>\n<li>The chain rule — the mathematical engine of backpropagation</li>\n<li>Why \"gradient descent\" follows the negative gradient</li>\n</ul>\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Vector Norm",
+   "question": "What is the L2 norm (magnitude) of the vector v = [3, 4]?",
+   "options": [
+    "7 (sum of components: 3+4)",
+    "12 (product of components: 3×4)",
+    "5 (square root of 3²+4² = √25)",
+    "25 (sum of squares: 9+16)"
+   ],
+   "correct": 2,
+   "explain": "The L2 norm is √(v₁² + v₂²) = √(9+16) = √25 = 5. This is the Pythagorean theorem — the straight-line distance from origin to the point (3,4). The 3-4-5 triangle is the classic example. The \"25\" is the squared norm; you must take the square root to get the actual length.",
+   "explain_html": "\nThe L2 norm is √(v₁² + v₂²) = √(9+16) = √25 = 5. This is the Pythagorean theorem — the straight-line distance from origin to the point (3,4). The 3-4-5 triangle is the classic example. The \"25\" is the <em>squared</em> norm; you must take the square root to get the actual length.\n"
+  },
+  {
+   "category": "Q2 — Dot Product Meaning",
+   "question": "Two vectors have a dot product of 0. What does this mean geometrically?",
+   "options": [
+    "They point in the same direction",
+    "They point in opposite directions",
+    "They are perpendicular (90° apart)",
+    "One of them has zero length"
+   ],
+   "correct": 2,
+   "explain": "From the geometric formula **a**·**b** = ‖a‖‖b‖cos(θ): if the dot product is 0 and both vectors have nonzero length, then cos(θ)=0, meaning θ=90°. The vectors are perpendicular (orthogonal). This means they share no directional component — \"unrelated\" in feature space.",
+   "explain_html": "\nFrom the geometric formula **a**·**b** = ‖a‖‖b‖cos(θ): if the dot product is 0 and both vectors have nonzero length, then cos(θ)=0, meaning θ=90°. The vectors are perpendicular (orthogonal). This means they share no directional component — \"unrelated\" in feature space.\n"
+  },
+  {
+   "category": "Q3 — Matrix Multiply Shapes",
+   "question": "Matrix A has shape (4, 3) and matrix B has shape (3, 5). What is the shape of A @ B?",
+   "options": [
+    "(3, 3) — the shared inner dimension",
+    "(4, 5) — outer dimensions of A and B",
+    "(4, 4) — rows of A",
+    "Error — you can't multiply these"
+   ],
+   "correct": 1,
+   "explain": "The rule: (m,n) @ (n,p) = (m,p). Inner dimensions (the 3s) must match and \"disappear.\" Result is (4,5). Each entry is a dot product of length-3 vectors. This is the shape contract that makes neural network layers composable.",
+   "explain_html": "\nThe rule: <code>(m,n) @ (n,p) = (m,p)</code>. Inner dimensions (the 3s) must match and \"disappear.\" Result is <code>(4,5)</code>. Each entry is a dot product of length-3 vectors. This is the shape contract that makes neural network layers composable.\n"
+  },
+  {
+   "category": "Q4 — Neural Network Layer",
+   "question": "A layer has 5 input features and 10 output neurons. What shape is its weight matrix W (in the convention output = input @ W)?",
+   "options": [
+    "(5, 10) — 5 rows, 10 columns",
+    "(5, 10) — wait, this depends on convention. In output = input @ W, W maps 5→10, so W is (5, 10)",
+    "(10, 5) — always outputs first",
+    "(15,) — flattened"
+   ],
+   "correct": 1,
+   "explain": "With the convention output = input @ W: input is (batch, 5), output should be (batch, 10), so W must be (5, 10). Note: PyTorch's nn.Linear(5,10) stores weights as (10,5) and computes input @ W.T. Both conventions exist — always check the framework's documentation.",
+   "explain_html": "\nWith the convention <code>output = input @ W</code>: input is <code>(batch, 5)</code>, output should be <code>(batch, 10)</code>, so <code>W</code> must be <code>(5, 10)</code>. Note: PyTorch's <code>nn.Linear(5,10)</code> stores weights as <code>(10,5)</code> and computes <code>input @ W.T</code>. Both conventions exist — always check the framework's documentation.\n"
+  },
+  {
+   "category": "Q5 — System Thinking",
+   "question": "You compute X @ W where X is (100, 4) (100 samples, 4 features) and W is (4, 3) (3 neurons). How many individual dot products were computed?",
+   "options": [
+    "3 — one per neuron",
+    "4 — one per feature",
+    "300 — one for each (sample, neuron) pair: 100×3",
+    "400 — one for each element in the result"
+   ],
+   "correct": 2,
+   "explain": "The result is (100, 3) = 300 entries. Each entry is a dot product of a length-4 row of X with a length-4 column of W. So 300 dot products, each of length 4. That's 1200 multiply-adds total — all in one @ operation. GPUs do millions of these per second.",
+   "explain_html": "\nThe result is <code>(100, 3)</code> = 300 entries. Each entry is a dot product of a length-4 row of X with a length-4 column of W. So 300 dot products, each of length 4. That's 1200 multiply-adds total — all in one <code>@</code> operation. GPUs do millions of these per second.\n"
+  }
+ ],
+ "prev": null,
+ "next": null,
+ "repairs": [],
+ "file": "0003-linear-algebra-vectors-matrices.html",
+ "heading": "📚 Module 2, Lesson 0003: Linear Algebra — Vectors & Matrices"
+}

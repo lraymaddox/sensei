@@ -1,0 +1,312 @@
+{
+ "title": "The Attention Mechanism",
+ "module": 17,
+ "number": 18,
+ "track": "Track 3: Deep Learning Engineering",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>The single idea that made modern AI possible. Before 2017, neural networks read text like a conveyor belt — one word at a time, forgetting as they went. Attention let every word look at every other word simultaneously and decide what matters. This lesson derives the math, runs real code, and builds the intuition that all of Track 3 rests on.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Imagine you're at a dinner party trying to understand the sentence \"The bank by the river was closed.\" When you hear \"bank,\" your brain doesn't know if it's a money-bank or a river-bank — yet. But when \"river\" arrives, you mentally <em>reach back</em> and re-weight which earlier words matter. <strong>Attention is this reaching-back, formalized as matrix math.</strong> Every token computes a weighted average of every other token, where the weights are <em>learned</em> to be high for relevant pairs and low for irrelevant ones.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "why-attention",
+   "title": "Why Attention? — The Problem It Solved",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Pre-2017 World: RNNs</h3>\n<p>Before attention, language models used <strong>Recurrent Neural Networks (RNNs)</strong>. An RNN reads a sentence one token at a time, carrying a hidden state forward — like a person whispering a message down a line. By word 30, the signal from word 1 has been washed out. Translation quality collapsed on long sentences. This was called the <em>bottleneck problem</em>.</p>\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<p>Then in 2014, Bahdanau et al. (while doing machine translation) had an insight: instead of forcing the decoder to compress everything into one fixed vector, let it <strong>look back at all the encoder's hidden states</strong> and pick which ones to focus on. They called this \"attention.\" Three years later, Vaswani et al. (Google, 2017) asked: what if we drop the RNN entirely and <em>only</em> use attention? They called the result the <strong>Transformer</strong>. The paper was titled \"Attention Is All You Need.\" GPT, BERT, Claude, Llama — every modern LLM descends from it.</p>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Attention replaced a <em>serial</em> process (read word 1, then word 2, ...) with a <em>parallel</em> one (all words look at all words at once). This is why transformers train fast on GPUs — there's no sequential dependency to bottleneck the computation. The cost is memory: attention is O(n²) in sequence length, which is why early transformers were limited to ~512 tokens.\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> \"Attention\" is not a single algorithm. It's a <em>family</em>. There's additive attention (Bahdanau), multiplicative / dot-product attention (Luong), and scaled dot-product attention (Vaswani — what transformers use). When people say \"attention\" today, they almost always mean <strong>scaled dot-product attention</strong>. We'll derive that one.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "the-formula",
+   "title": "The Formula — One Glance",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Here it is, the equation that runs modern AI:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\">Attention(Q, K, V) = softmax( Q · Kᵀ / √dk ) · V</span></code></pre>",
+     "source": "Attention(Q, K, V) = softmax( Q · Kᵀ / √dk ) · V"
+    },
+    {
+     "type": "text",
+     "html": "<p>Four symbols. Three matrices. One square root. That's it. The rest of this lesson unpacks what each piece means and why the square root is there.</p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Name</th><th>Shape</th><th>Plain English</th></tr>\n<tr><td>Q</td><td>Queries</td><td>(seq_len, d_k)</td><td>\"What am I looking for?\" — one row per token asking questions</td></tr>\n<tr><td>K</td><td>Keys</td><td>(seq_len, d_k)</td><td>\"What do I contain?\" — one row per token advertising itself</td></tr>\n<tr><td>V</td><td>Values</td><td>(seq_len, d_v)</td><td>\"If you pick me, here's my content\" — what actually gets passed forward</td></tr>\n<tr><td>d_k</td><td>key dim</td><td>scalar</td><td>The width of the Q and K vectors (e.g., 64)</td></tr>\n<tr><td>·</td><td>matmul</td><td>—</td><td>Matrix multiplication</td></tr>\n<tr><td>ᵀ</td><td>transpose</td><td>—</td><td>Flip rows and columns</td></tr>\n<tr><td>softmax</td><td>softmax</td><td>row-wise</td><td>Converts scores to probabilities that sum to 1</td></tr>\n</table>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model — the Database Analogy:</strong> Think of a library search. You type a <em>query</em> (\"books about cats\"). Each book in the catalog has a <em>key</em> (its title/keywords). The librarian compares your query to every key, computes a relevance <em>score</em>, normalizes those scores into weights, and hands you a <em>weighted blend</em> of the books' <em>values</em> (their actual content). Attention does exactly this — but the queries, keys, and values are all learned vectors, and the \"relevance score\" is a dot product.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "math-protocol",
+   "title": "5-Step Math Protocol — Scaled Dot-Product Attention",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<h3>Step 1 — Greek Symbol Table</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p>This formula uses one non-obvious symbol: <strong>√d_k</strong>. Define it before using it:</p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Meaning</th></tr>\n<tr><td>d_k</td><td>The dimensionality of the query/key vectors (a positive integer, e.g. 64). Subscript \"k\" because it's the key dimension.</td></tr>\n<tr><td>√d_k</td><td>The square root of d_k (≈ 8 when d_k = 64). Used as a <em>scaling factor</em> in the denominator.</td></tr>\n<tr><td>softmax(x)_i</td><td>exp(x_i) / Σⱼ exp(x_j) — converts a vector of scores into a probability distribution.</td></tr>\n</table>"
+    },
+    {
+     "type": "text",
+     "html": "<h3>Step 2 — Plain-English Formula</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p><em>\"Each query token takes a weighted average of all value vectors, where the weight on each value is proportional to how well that value's key matches the query — measured by dot product, scaled down by √d_k to stay numerically stable, and normalized by softmax.\"</em></p>"
+    },
+    {
+     "type": "text",
+     "html": "<h3>Step 3 — Step-by-Step Derivation</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p>We'll build it up operation by operation. Start with three matrices. Goal: produce an output matrix of shape (seq_len, d_v).</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># Given: Q (n×d_k), K (n×d_k), V (n×d_v).  Here n=2 queries, d_k=3, d_v=2.</span>\n\n<span class=\"cm\"># STEP A: Compute raw similarity scores via dot products.</span>\n<span class=\"cm\">#   Each row of Q dotted with each row of K.</span>\nS = Q · Kᵀ                         <span class=\"cm\"># shape (n, n) — \"score matrix\"</span>\n<span class=\"cm\">#   S[i,j] = how much query i \"likes\" key j.</span>\n\n<span class=\"cm\"># STEP B: Scale by 1/√d_k to keep variance ~1.</span>\nS_scaled = S / √d_k                <span class=\"cm\"># same shape (n, n)</span>\n\n<span class=\"cm\"># STEP C: Convert each row of scores to a probability distribution.</span>\nW = softmax(S_scaled, axis=1)      <span class=\"cm\"># shape (n, n); each row sums to 1.</span>\n<span class=\"cm\">#   W[i,j] = fraction of attention query i pays to key j.</span>\n\n<span class=\"cm\"># STEP D: Take a weighted average of the value vectors.</span>\nOutput = W · V                     <span class=\"cm\"># shape (n, d_v) — the final attended representation.</span></code></pre>",
+     "source": "# Given: Q (n×d_k), K (n×d_k), V (n×d_v).  Here n=2 queries, d_k=3, d_v=2.\n\n# STEP A: Compute raw similarity scores via dot products.\n#   Each row of Q dotted with each row of K.\nS = Q · Kᵀ                         # shape (n, n) — \"score matrix\"\n#   S[i,j] = how much query i \"likes\" key j.\n\n# STEP B: Scale by 1/√d_k to keep variance ~1.\nS_scaled = S / √d_k                # same shape (n, n)\n\n# STEP C: Convert each row of scores to a probability distribution.\nW = softmax(S_scaled, axis=1)      # shape (n, n); each row sums to 1.\n#   W[i,j] = fraction of attention query i pays to key j.\n\n# STEP D: Take a weighted average of the value vectors.\nOutput = W · V                     # shape (n, d_v) — the final attended representation."
+    },
+    {
+     "type": "text",
+     "html": "<h3>Step 4 — Numerical Example (real, from the code below)</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p>Take Q = [[1,0,0],[0,1,0]], K = identity 3×3, V = [[0.5,1.5],[2.0,0.3],[4.0,1.0]], d_k = 3.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># Step A: raw scores  S = Q · Kᵀ</span>\nS = [[1.0, 0.0, 0.0],      <span class=\"cm\"># query 0 (=[1,0,0]) dot each key</span>\n     [0.0, 1.0, 0.0]]      <span class=\"cm\"># query 1 (=[0,1,0]) dot each key</span>\n\n<span class=\"cm\"># Step B: scale by 1/√3 ≈ 0.5774</span>\nS_scaled = [[0.5774, 0.0, 0.0],\n            [0.0, 0.5774, 0.0]]\n\n<span class=\"cm\"># Step C: softmax over each row (row 0 worked by hand):</span>\n<span class=\"cm\">#   exp([0.5774, 0, 0] - max) = exp([0, -0.5774, -0.5774])</span>\n<span class=\"cm\">#                              = [1.0, 0.5614, 0.5614]</span>\n<span class=\"cm\">#   sum = 2.1228</span>\n<span class=\"cm\">#   weights = [0.4711, 0.2645, 0.2645]</span>\nW = [[0.4711, 0.2645, 0.2645],\n     [0.2645, 0.4711, 0.2645]]\n\n<span class=\"cm\"># Step D: weighted sum of values, row 0:</span>\n<span class=\"cm\">#   0.4711·[0.5,1.5] + 0.2645·[2.0,0.3] + 0.2645·[4.0,1.0]</span>\n<span class=\"cm\">#   = [0.2356+0.5290+1.0580, 0.7067+0.0794+0.2645]</span>\n<span class=\"cm\">#   = [1.8226, 1.0506]</span>\nOutput = [[1.8223, 1.0504],\n          [2.1322, 0.8025]]</code></pre>",
+     "source": "# Step A: raw scores  S = Q · Kᵀ\nS = [[1.0, 0.0, 0.0],      # query 0 (=[1,0,0]) dot each key\n     [0.0, 1.0, 0.0]]      # query 1 (=[0,1,0]) dot each key\n\n# Step B: scale by 1/√3 ≈ 0.5774\nS_scaled = [[0.5774, 0.0, 0.0],\n            [0.0, 0.5774, 0.0]]\n\n# Step C: softmax over each row (row 0 worked by hand):\n#   exp([0.5774, 0, 0] - max) = exp([0, -0.5774, -0.5774])\n#                              = [1.0, 0.5614, 0.5614]\n#   sum = 2.1228\n#   weights = [0.4711, 0.2645, 0.2645]\nW = [[0.4711, 0.2645, 0.2645],\n     [0.2645, 0.4711, 0.2645]]\n\n# Step D: weighted sum of values, row 0:\n#   0.4711·[0.5,1.5] + 0.2645·[2.0,0.3] + 0.2645·[4.0,1.0]\n#   = [0.2356+0.5290+1.0580, 0.7067+0.0794+0.2645]\n#   = [1.8226, 1.0506]\nOutput = [[1.8223, 1.0504],\n          [2.1322, 0.8025]]"
+    },
+    {
+     "type": "text",
+     "html": "<h3>Step 5 — One-Line Intuition</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Attention is a soft, differentiable database lookup: query ⨯ key gives relevance, softmax turns relevance into fractions, fractions ⨯ value give the answer.</strong></p>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Why the √d_k scaling? (the subtle part)</strong> If Q and K entries are independent with mean 0, variance 1, then the dot product Q·K = Σᵢ qᵢkᵢ has variance = d_k (sum of d_k unit-variance terms). So as d_k grows (64, 128, ...), raw scores grow in magnitude, pushing softmax into <em>saturated</em> regions where gradients vanish (one weight ≈ 1, rest ≈ 0). Dividing by √d_k keeps the variance at ~1, keeping softmax in its \"useful\" gradient range. <strong>Without it, deep transformers don't train.</strong>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "code",
+   "title": "Real Code — Attention From Scratch in NumPy",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>This is the exact code that produced the numerical example above. Run it yourself:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np\nnp.set_printoptions(precision=<span class=\"num\">4</span>, suppress=<span class=\"kw\">True</span>)\n\n<span class=\"cm\"># --- Scaled dot-product attention ---</span>\nQ = np.array([[<span class=\"num\">1.0</span>, <span class=\"num\">0.0</span>, <span class=\"num\">0.0</span>],   <span class=\"cm\"># token \"cat\"</span>\n              [<span class=\"num\">0.0</span>, <span class=\"num\">1.0</span>, <span class=\"num\">0.0</span>]])   <span class=\"cm\"># token \"sat\"</span>\nK = np.array([[<span class=\"num\">1.0</span>, <span class=\"num\">0.0</span>, <span class=\"num\">0.0</span>],\n              [<span class=\"num\">0.0</span>, <span class=\"num\">1.0</span>, <span class=\"num\">0.0</span>],\n              [<span class=\"num\">0.0</span>, <span class=\"num\">0.0</span>, <span class=\"num\">1.0</span>]])\nV = np.array([[<span class=\"num\">0.5</span>, <span class=\"num\">1.5</span>],\n              [<span class=\"num\">2.0</span>, <span class=\"num\">0.3</span>],\n              [<span class=\"num\">4.0</span>, <span class=\"num\">1.0</span>]])\n\nscores = Q @ K.T                         <span class=\"cm\"># raw dot products</span>\n<span class=\"fn\">print</span>(<span class=\"str\">\"raw scores:\\n\"</span>, scores)\ndk = <span class=\"num\">3.0</span>\nscaled = scores / np.sqrt(dk)\n<span class=\"fn\">print</span>(<span class=\"str\">\"scaled scores:\\n\"</span>, scaled)\n\n<span class=\"kw\">def</span> <span class=\"fn\">softmax_rows</span>(x):\n    e = np.exp(x - x.max(axis=<span class=\"num\">1</span>, keepdims=<span class=\"kw\">True</span>))\n    <span class=\"kw\">return</span> e / e.sum(axis=<span class=\"num\">1</span>, keepdims=<span class=\"kw\">True</span>)\n\nweights = <span class=\"fn\">softmax_rows</span>(scaled)\n<span class=\"fn\">print</span>(<span class=\"str\">\"attention weights:\\n\"</span>, weights)\nout = weights @ V\n<span class=\"fn\">print</span>(<span class=\"str\">\"attention output:\\n\"</span>, out)</code></pre>",
+     "source": "import numpy as np\nnp.set_printoptions(precision=4, suppress=True)\n\n# --- Scaled dot-product attention ---\nQ = np.array([[1.0, 0.0, 0.0],   # token \"cat\"\n              [0.0, 1.0, 0.0]])   # token \"sat\"\nK = np.array([[1.0, 0.0, 0.0],\n              [0.0, 1.0, 0.0],\n              [0.0, 0.0, 1.0]])\nV = np.array([[0.5, 1.5],\n              [2.0, 0.3],\n              [4.0, 1.0]])\n\nscores = Q @ K.T                         # raw dot products\nprint(\"raw scores:\\n\", scores)\ndk = 3.0\nscaled = scores / np.sqrt(dk)\nprint(\"scaled scores:\\n\", scaled)\n\ndef softmax_rows(x):\n    e = np.exp(x - x.max(axis=1, keepdims=True))\n    return e / e.sum(axis=1, keepdims=True)\n\nweights = softmax_rows(scaled)\nprint(\"attention weights:\\n\", weights)\nout = weights @ V\nprint(\"attention output:\\n\", out)"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output (from this machine, torch 2.8.0, numpy 2.0.2):</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">raw scores:\n [[1. 0. 0.]\n [0. 1. 0.]]\nscaled scores:\n [[0.5774 0.     0.    ]\n [0.     0.5774 0.    ]]\nattention weights:\n [[0.4711 0.2645 0.2645]\n [0.2645 0.4711 0.2645]]\nattention output:\n [[1.8223 1.0504]\n [2.1322 0.8025]]</span></pre>",
+     "source": "raw scores:\n [[1. 0. 0.]\n [0. 1. 0.]]\nscaled scores:\n [[0.5774 0.     0.    ]\n [0.     0.5774 0.    ]]\nattention weights:\n [[0.4711 0.2645 0.2645]\n [0.2645 0.4711 0.2645]]\nattention output:\n [[1.8223 1.0504]\n [2.1322 0.8025]]"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Reading the Output</h3>\n<p>Notice the <strong>weight matrix is symmetric-ish but not identical across rows</strong>. Query 0 (=[1,0,0], \"cat\") attends mostly to key 0 (weight 0.4711) — itself. Query 1 (=[0,1,0], \"sat\") attends mostly to key 1 (also 0.4711). The off-diagonal weights (0.2645) come from softmax spreading probability. The output rows are <em>blends</em>: <code>[1.8223, 1.0504]</code> is 47% of V₀ plus 26% of V₁ plus 26% of V₂.</p>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model — Why Three Matrices and Not One?</strong> Splitting into Q, K, V looks redundant — why not just attend over the input directly? Because <strong>a token's \"what I'm looking for\" (Q) is different from \"what I am\" (K) is different from \"what I offer\" (V)</strong>. The word \"it\" in \"The cat ate <em>it</em>\" has a Query looking for a noun, a Key advertising itself as a pronoun, and a Value carrying pronoun-ness. Decoupling these three roles is what lets one token wear multiple hats depending on context.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "softmax",
+   "title": "Softmax and the Scaling Trick — In Detail",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>The softmax function converts a vector of arbitrary numbers into a probability distribution (all positive, sum to 1). It's the second-most-important function in deep learning after the dot product.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># softmax applied to a row vector x:</span>\nsoftmax(x)_i = exp(x_i) / Σⱼ exp(x_j)</code></pre>",
+     "source": "# softmax applied to a row vector x:\nsoftmax(x)_i = exp(x_i) / Σⱼ exp(x_j)"
+    },
+    {
+     "type": "text",
+     "html": "<p>Here's the <strong>numerical stability subtlety</strong>: <code>exp()</code> grows explosively. <code>exp(1000)</code> overflows to <code>inf</code>. The standard fix is to subtract the row's maximum before exponentiating — this doesn't change the result (it's a constant shift that cancels in the ratio) but keeps all exponents ≤ 0:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">def</span> <span class=\"fn\">softmax_rows</span>(x):\n    <span class=\"cm\"># x.max subtracted for numerical stability</span>\n    e = np.exp(x - x.max(axis=<span class=\"num\">1</span>, keepdims=<span class=\"kw\">True</span>))\n    <span class=\"kw\">return</span> e / e.sum(axis=<span class=\"num\">1</span>, keepdims=<span class=\"kw\">True</span>)</code></pre>",
+     "source": "def softmax_rows(x):\n    # x.max subtracted for numerical stability\n    e = np.exp(x - x.max(axis=1, keepdims=True))\n    return e / e.sum(axis=1, keepdims=True)"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Edge case — the \"max-subtraction\" is not optional.</strong> Without it, <code>softmax([1000, 1001, 1002])</code> computes <code>exp(1000)</code> = inf, divides inf/inf = NaN, and your whole network silently produces NaNs. Every production softmax implementation subtracts the max. This is the #1 source of \"my loss became NaN\" bugs in from-scratch attention code.\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Manual Trace — Softmax of One Row</h3>\n<p>For scaled score row <code>[0.5774, 0.0, 0.0]</code> (query 0):</p>\n<ol>\n<li>Subtract max (0.5774): <code>[0, -0.5774, -0.5774]</code></li>\n<li>Exponentiate: <code>[1.0, 0.5614, 0.5614]</code></li>\n<li>Sum: <code>2.1228</code></li>\n<li>Divide each: <code>[0.4711, 0.2645, 0.2645]</code></li>\n<li>Check: 0.4711 + 0.2645 + 0.2645 = 1.0001 ✓ (rounding)</li>\n</ol>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "variants",
+   "title": "Variants — Self-Attention, Cross-Attention, Causal",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>The same <code>softmax(QKᵀ/√d)V</code> machinery powers three different use patterns:</p>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>1. Self-Attention</h3>\n<p>Q, K, V all come from the <em>same</em> sequence (via three different learned linear projections). A sentence attends to itself. This is what powers BERT and the encoder of a transformer. \"The cat sat\" — each word looks at the other two to build a context-aware representation of itself.</p>\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>2. Cross-Attention</h3>\n<p>Q comes from one sequence (e.g., the decoder's current state), K and V come from another (e.g., the encoder's output). Used in translation: the French-output decoder queries the English-input encoder. This is the original Bahdanau use case.</p>\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>3. Causal / Masked Self-Attention</h3>\n<p>Self-attention but with a <strong>mask</strong> that prevents token i from seeing tokens i+1, i+2, .... Used in GPT-style autoregressive models so they can't \"cheat\" by looking at the future during training. We'll build this mask in Lesson 0020.</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Performance reality:</strong> Self-attention is <strong>O(n²) in sequence length</strong> — the score matrix is n×n. A 1000-token sequence needs a 1000×1000 attention matrix; a 100k-token sequence (long documents) needs 10¹⁰ entries. This is the central scalability pain in LLMs and the subject of an entire research subfield (Linformer, FlashAttention, sliding-window, etc.). We'll revisit it in Lesson 0020.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>You now understand the single most important operation in modern AI. In the next lesson (0019: Tokenization — BPE), you'll learn:</h3>\n<ul>\n<li>Why we can't feed raw characters or words to a transformer</li>\n<li>How Byte-Pair Encoding learns a vocabulary by merging frequent pairs</li>\n<li>Why \"unhuggable\" might be 1 token but \"unhuggle\" might be 3</li>\n<li>The relationship between vocab size, sequence length, and compute cost</li>\n</ul>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Connection to the big picture:</strong> Attention operates on <em>vectors</em>, but text is <em>characters</em>. Something has to convert \"the cat sat\" into a matrix of numbers before attention can touch it. That something is the <strong>tokenizer</strong> (next lesson) plus the <strong>embedding layer</strong> (Lesson 0020). Together: tokenizer → token IDs → embeddings → attention → output. You've now seen step 4. The next two lessons fill in steps 1–3.\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Roles",
+   "question": "In Attention(Q, K, V), which matrix answers the question \"what am I looking for?\"",
+   "options": [
+    "V (Values)",
+    "Q (Queries)",
+    "K (Keys)",
+    "The softmax output"
+   ],
+   "correct": 1,
+   "explain": "Queries encode \"what am I looking for?\" Keys encode \"what do I contain?\" Values encode \"if you pick me, here's my content.\" The query-key dot product measures fit; the value is what actually flows forward. This three-role split is what lets one token play different parts depending on context.",
+   "explain_html": "\nQueries encode \"what am I looking for?\" Keys encode \"what do I contain?\" Values encode \"if you pick me, here's my content.\" The query-key dot product measures fit; the value is what actually flows forward. This three-role split is what lets one token play different parts depending on context.\n"
+  },
+  {
+   "category": "Q2 — The Scaling Factor",
+   "question": "Why divide the raw scores Q·Kᵀ by √d_k before softmax?",
+   "options": [
+    "To make the scores sum to 1",
+    "To keep the score variance near 1 so softmax stays in its useful gradient range",
+    "To convert the dot product into a probability",
+    "To make the matrix multiplication faster"
+   ],
+   "correct": 1,
+   "explain": "As d_k grows, the dot product's variance grows linearly (it's a sum of d_k unit-variance products). Large scores push softmax into saturation — one weight ≈ 1, rest ≈ 0 — where gradients vanish. Dividing by √d_k keeps variance ≈ 1 and keeps gradients healthy. Skip this and deep transformers won't train.",
+   "explain_html": "\nAs d_k grows, the dot product's variance grows linearly (it's a sum of d_k unit-variance products). Large scores push softmax into saturation — one weight ≈ 1, rest ≈ 0 — where gradients vanish. Dividing by √d_k keeps variance ≈ 1 and keeps gradients healthy. Skip this and deep transformers won't train.\n"
+  },
+  {
+   "category": "Q3 — Softmax Stability",
+   "question": "In a from-scratch softmax implementation, what must you do before calling exp()?",
+   "options": [
+    "Sort the inputs in descending order",
+    "Clip values to the range [-1, 1]",
+    "Subtract the maximum value from each element",
+    "Take the logarithm first"
+   ],
+   "correct": 2,
+   "explain": "Subtracting the max is mathematically harmless (it's a constant shift that cancels in the exp/Σexp ratio) but keeps every exponent ≤ 0, so exp() never overflows to inf. Without it, scores like [1000, 1001, 1002] produce inf/inf = NaN and silently poison your whole network. This is the single most common from-scratch bug.",
+   "explain_html": "\nSubtracting the max is mathematically harmless (it's a constant shift that cancels in the exp/Σexp ratio) but keeps every exponent ≤ 0, so exp() never overflows to inf. Without it, scores like [1000, 1001, 1002] produce inf/inf = NaN and silently poison your whole network. This is the single most common from-scratch bug.\n"
+  },
+  {
+   "category": "Q4 — Output Shape",
+   "question": "If Q is shape (4, 8), K is shape (4, 8), V is shape (4, 16), what is the shape of Attention(Q,K,V)?",
+   "options": [
+    "(4, 8) — matches Q",
+    "(4, 4) — the score matrix",
+    "(4, 16) — matches V's column dimension",
+    "(8, 16) — a mix"
+   ],
+   "correct": 2,
+   "explain": "The score matrix QKᵀ is (4, 4). Softmax keeps that shape. Then weights·V: (4,4)·(4,16) = (4,16). The output has one row per query, and as many columns as V has. So attention changes the \"channel\" dimension from d_k to d_v. In most transformers d_k = d_v, but they need not be equal.",
+   "explain_html": "\nThe score matrix QKᵀ is (4, 4). Softmax keeps that shape. Then weights·V: (4,4)·(4,16) = (4,16). The output has one row per query, and as many columns as V has. So attention changes the \"channel\" dimension from d_k to d_v. In most transformers d_k = d_v, but they need not be equal.\n"
+  },
+  {
+   "category": "Q5 — System Thinking",
+   "question": "You double the sequence length from 256 to 512 tokens. By roughly what factor does the memory cost of one self-attention layer grow?",
+   "options": [
+    "2× — it's linear in sequence length",
+    "4× — the score matrix is n×n, so it's quadratic",
+    "16× — it's quartic",
+    "Unchanged — attention is constant memory"
+   ],
+   "correct": 1,
+   "explain": "The attention score matrix is n×n. Doubling n quadruples its size (2² = 4). This O(n²) memory (and compute) cost is why naive transformers cap at ~512–2048 tokens, and why techniques like FlashAttention, sliding-window attention, and sparse attention exist — they attack this exact quadratic wall.",
+   "explain_html": "\nThe attention score matrix is n×n. Doubling n quadruples its size (2² = 4). This O(n²) memory (and compute) cost is why naive transformers cap at ~512–2048 tokens, and why techniques like FlashAttention, sliding-window attention, and sparse attention exist — they attack this exact quadratic wall.\n"
+  }
+ ],
+ "prev": null,
+ "next": 19,
+ "repairs": [],
+ "file": "0018-attention-mechanism.html",
+ "heading": "📚 Module 17, Lesson 0018: The Attention Mechanism"
+}

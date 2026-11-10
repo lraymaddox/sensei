@@ -69,37 +69,77 @@ follow them; a gate checks each one.
 ## Converting the existing lessons
 
 The 34 HTML lessons are parsed, without a model, into the app's lesson format
-and stored in Postgres. Nothing is reworded. A conversion report lists, per
-lesson, what was carried over. The HTML files are removed only after you have
-read that report and said so; they remain in git history either way.
+and saved as `curriculum/NNNN-name.json`. Nothing is reworded. The app loads
+those files into Postgres at startup, so the repo stays the source of truth and
+the database can always be rebuilt from it. `curriculum/conversion-report.json`
+records, per lesson, what was carried over; the app shows it under
+"Conversion report".
 
-A narrated board version of a converted lesson is generated on request, not
+A narrated board version of a curriculum lesson is generated on request, not
 for all 34 up front.
 
 ## Decisions already made
 
-- Providers are chosen per component (reader, planner, narrator, board, voice,
-  quiz, tutor, judge): Anthropic, OpenAI, Google, OpenRouter for text;
+- Providers are chosen per component (reader, planner, writer, narrator, board,
+  voice, quiz, tutor, judge): Anthropic, OpenAI, Google, OpenRouter for text;
   ElevenLabs, OpenAI, Google for voice; a no-key demo provider for trying it.
 - The board is vector strokes from a text model; sync is pinned to word
   timestamps.
 - Runs with `docker compose up`: the app, the official Postgres image, and a
-  sandbox container for code with no network access. Published on port 8080.
+  sandbox container for code. Published on port 8080.
 - API keys stay on the server.
 - Time and cost are reported, not capped.
 - Work lands on `feature/*` branches per `RELEASING.md`.
 
-## Open decisions
+### Sandbox libraries: NumPy, scikit-learn, SymPy and PyTorch (CPU)
 
-1. **Sandbox libraries.** NumPy only keeps the image small. The Track 2 and 3
-   lessons use PyTorch, which adds roughly 1 GB even CPU-only.
-2. **Sandbox limits.** Proposed: 20 s per snippet, 512 MB memory, no network,
-   read-only filesystem except a scratch folder.
-3. **Topic lessons.** With no source document, "faithful" can only mean the
-   code ran, the numbers match the run, and the judge found no contradiction.
-   Proposed: always carry the "not source-verified" flag.
-4. **Learning records on disk.** Proposed: stored in Postgres and also written
-   as markdown into `learning-records/` so the repo keeps the history.
+| Option | For | Against |
+|---|---|---|
+| NumPy only | Small image, fast build | 16 of the 34 lessons import PyTorch and 10 import scikit-learn, so most of Tracks 2 to 4 could not show real output |
+| **Everything the curriculum imports** | Every track can run its code; matches "real code, real output" | About 1 GB larger image and a slow first build |
+
+PyTorch lives only in the sandbox image, so the app image stays small. Set
+`SANDBOX_WITH_TORCH=0` to build without it.
+
+### Sandbox limits: 60 s and 1 GB per snippet, no network, read-only
+
+| Option | For | Against |
+|---|---|---|
+| 20 s, 512 MB (first proposal) | Tight; a runaway snippet costs little | Importing PyTorch and running a few training steps does not fit, so valid lessons would be flagged |
+| **60 s, 1 GB** | Fits a small training loop; still bounded | A bad snippet can hold a worker for a minute |
+| No limits | Never rejects a lesson | Model-written code could hang or exhaust the machine |
+
+The sandbox sits on an internal-only Docker network (no internet, no route to
+the database), runs as an unprivileged user with all capabilities dropped, has
+a read-only filesystem and a 256 MB scratch folder wiped after every run. The
+app itself never executes lesson code.
+
+### Topic lessons: always flagged "not source-verified"
+
+| Option | For | Against |
+|---|---|---|
+| Treat like a paper lesson | Clean report | Claims a check that did not happen: there is no document to verify against |
+| **Always flag** | Honest; numbers still have to come from a sandbox run and the judge still looks for contradictions | The faithfulness gate can never show a full pass for a topic lesson |
+| Block topic lessons | Nothing unverified is shown | Removes the feature that extends the curriculum |
+
+### Removing the HTML lessons: only after you confirm
+
+| Option | For | Against |
+|---|---|---|
+| Delete in the same change | One step | You would not have seen the converted lessons or the report first |
+| **Keep until you confirm** | You can compare both; removal is then one small commit | Two copies of the curriculum exist for a while |
+| Keep both forever | No risk | Two sources of truth that drift apart |
+
+### Learning records: Postgres plus a markdown copy in the repo
+
+| Option | For | Against |
+|---|---|---|
+| Postgres only | Simple | Records vanish with the database volume and are invisible in the repo |
+| Markdown only | Human-readable history | Awkward to query; the planner needs them at generation time |
+| **Both** | The planner reads Postgres; `learning-records/` keeps a readable history | Two places to keep in step |
+
+A record file is never overwritten: a second attempt at the same lesson is
+saved next to the first with a timestamp.
 
 ## Not in this version
 

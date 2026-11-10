@@ -27,10 +27,38 @@ def text(task, ctx):
         return json.dumps({"title": title[:120], "authors": "", "summary": " ".join(sents[:2]),
                            "key_points": [{"point": s, "quote": s} for s in sents[:5]]})
     if task == "plan":
-        return json.dumps({"objectives": ["Recall how the paper opens", "Recall the paper's middle argument",
-                                          "Recall how the paper closes"],
-                           "sections": [{"title": f"Part {i + 1}", "goal": f"Walk through part {i + 1} of the paper",
-                                         "key_points": []} for i in range(3)]})
+        n = ctx.get("n", 3)
+        return json.dumps({"objectives": ["Recall how the source opens", "Recall the source's middle argument",
+                                          "Recall how the source closes"],
+                           "sections": [{"title": f"Part {i + 1}", "goal": f"Walk through part {i + 1} of the source",
+                                         "key_points": []} for i in range(n)]})
+    if task == "doc":
+        i = ctx.get("index", 0)
+        base = sents if paper else [
+            f"This demo section about {ctx.get('title', 'the topic')} stands in for a real written lesson.",
+            "A real lesson would start from a concrete problem and build toward the formal idea step by step.",
+            "Every claim here is placeholder text produced without calling any model at all.",
+            "The code block below is real and is executed in the sandbox when one is configured.",
+            "Choose real providers on the Models page to replace this placeholder with a genuine lesson.",
+            "The narration that follows simply reads these placeholder sentences back in order."]
+        chunk = base[len(base) * i // 3 % len(base):][:4] or base[:4]
+        return json.dumps({"blocks": [
+            {"type": "text", "text": " ".join(chunk[:2])},
+            {"type": "concept", "title": "Placeholder concept", "text": " ".join(chunk[2:]) or chunk[0]},
+            {"type": "mental_model", "text": "Think of this demo as scaffolding around a building that is not there yet."},
+            {"type": "formula", "formula": "\u03bc = (a + b) / two", "symbols": [
+                {"symbol": "\u03bc", "name": "mu", "meaning": "the average of the values"},
+                {"symbol": "a, b", "name": "values", "meaning": "the numbers being averaged"}],
+             "plain": "The average is the sum of the values divided by how many there are.",
+             "derivation": ["Add the values together.", "Divide the total by the count of values."],
+             "example": "With a equal to four and b equal to six the average is five.",
+             "intuition": "The average is the balance point of the values."},
+            {"type": "code", "source": "values = [4, 6]\nprint(sum(values) / len(values))"},
+            {"type": "warning", "text": "Key insight: this is placeholder content and teaches nothing real."}]})
+    if task == "record":
+        return json.dumps({"concepts": ["Placeholder concept from the demo provider"], "insights": ["Demo record: no model was called"],
+                           "skills": ["None recorded by the demo provider"], "zpd": ["Not assessed by the demo provider"],
+                           "gaps": ["Not assessed by the demo provider"]})
     if task == "script":
         n, i, target = ctx["n_sections"], ctx["index"], ctx["target_words"]
         chunk = sents[len(sents) * i // n: len(sents) * (i + 1) // n] or sents
@@ -55,15 +83,15 @@ def text(task, ctx):
                          {"t": "line", "x1": x, "y1": y + 8, "x2": x + 200, "y2": y + 8, "color": "hi", "w": 3}])
         return json.dumps({"cues": cues})
     if task == "quiz":
-        qs = []
-        for i, obj in enumerate(ctx["objectives"]):
+        qs, n_obj = [], len(ctx["objectives"])
+        for i in range(5):
             sec = min(i, ctx["n_sections"] - 1)
             right = ctx["first_sentences"][sec]
-            wrong = [s for s in sents if s != right][:3] or ["Not stated in the paper"] * 3
-            qs.append({"after_section": sec, "objective": i,
-                       "question": f"Which sentence was read out in part {sec + 1}?",
-                       "options": [right] + (wrong + ["Not stated in the paper"] * 3)[:3], "correct": 0,
-                       "explain": "This sentence is quoted directly from the paper."})
+            wrong = [s for s in sents if s != right][:3]
+            qs.append({"after_section": sec, "objective": i % n_obj,
+                       "question": f"Demo question {i + 1}: which sentence opened part {sec + 1}?",
+                       "options": [right] + (wrong + ["Not stated in the source", "None of these", "All of these"])[:3],
+                       "correct": 0, "explain": "This sentence is quoted directly from the lesson."})
         return json.dumps({"questions": qs})
     if task in ("judge_script", "judge_quiz"):
         return json.dumps({"issues": []})

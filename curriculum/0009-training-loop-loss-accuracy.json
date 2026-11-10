@@ -1,0 +1,183 @@
+{
+ "title": "The Training Loop — Loss, Accuracy, Generalization",
+ "module": 8,
+ "number": 9,
+ "track": "Track 1: Foundations",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>Forward, backward, update, repeat. This is how networks actually learn. We'll solve XOR — the classic problem that proved neural networks need hidden layers.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Training a neural network is like tuning a radio. You twist the knobs (weights) slightly, listen to the output (loss), and if it's closer to the station you want, you keep going. If it's worse, you went the wrong direction. You do this thousands of times until the signal is clear.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "loop",
+   "title": "The Training Loop — The Heart of Learning",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The 4-Step Loop</h3>\n<ol>\n<li><strong>Forward pass</strong>: Feed data through the network, get predictions</li>\n<li><strong>Compute loss</strong>: Measure how wrong the predictions are</li>\n<li><strong>Backward pass</strong>: Compute gradients for every weight</li>\n<li><strong>Update weights</strong>: Adjust weights using gradient descent</li>\n</ol>\n<p>Repeat for hundreds or thousands of <strong>epochs</strong> (full passes through the data).</p>\n</div>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Term</th><th>Plain English</th></tr>\n<tr><td>Epoch</td><td>One full pass through all training data</td></tr>\n<tr><td>Batch</td><td>A subset of data processed together (for efficiency)</td></tr>\n<tr><td>Batch size</td><td>How many samples per batch (typical: 32, 64, 128)</td></tr>\n<tr><td>Iteration</td><td>One forward+backward+update on one batch</td></tr>\n<tr><td>Learning rate</td><td>How much to adjust weights per step</td></tr>\n<tr><td>Loss</td><td>A number measuring how wrong the predictions are</td></tr>\n</table>"
+    }
+   ]
+  },
+  {
+   "id": "xor",
+   "title": "The XOR Problem — Why Hidden Layers Matter",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>XOR (exclusive OR) is true when exactly one input is true. It's <strong>not linearly separable</strong> — you can't draw a single line to separate the classes. This was the problem that killed the perceptron in 1969 and proved you need hidden layers.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np\n\nnp.random.seed(<span class=\"num\">42</span>)\nX = np.array([[<span class=\"num\">0</span>,<span class=\"num\">0</span>],[<span class=\"num\">0</span>,<span class=\"num\">1</span>],[<span class=\"num\">1</span>,<span class=\"num\">0</span>],[<span class=\"num\">1</span>,<span class=\"num\">1</span>]])\ny = np.array([[<span class=\"num\">0</span>],[<span class=\"num\">1</span>],[<span class=\"num\">1</span>],[<span class=\"num\">0</span>]])  <span class=\"cm\"># XOR truth table</span>\n\n<span class=\"kw\">def</span> <span class=\"fn\">sigmoid</span>(x): <span class=\"kw\">return</span> <span class=\"num\">1</span>/(<span class=\"num\">1</span>+np.exp(-x))\n<span class=\"kw\">def</span> <span class=\"fn\">sig_deriv</span>(x): <span class=\"kw\">return</span> sigmoid(x)*(<span class=\"num\">1</span>-sigmoid(x))\n\n<span class=\"cm\"># Network: 2→4→1</span>\nW1 = np.random.randn(<span class=\"num\">4</span>,<span class=\"num\">2</span>) * <span class=\"num\">0.5</span>; b1 = np.zeros((<span class=\"num\">4</span>,<span class=\"num\">1</span>))\nW2 = np.random.randn(<span class=\"num\">1</span>,<span class=\"num\">4</span>) * <span class=\"num\">0.5</span>; b2 = np.zeros((<span class=\"num\">1</span>,<span class=\"num\">1</span>))\nlr = <span class=\"num\">0.5</span>; epochs = <span class=\"num\">1000</span>\n\nlosses = []\n<span class=\"kw\">for</span> epoch <span class=\"kw\">in</span> <span class=\"fn\">range</span>(epochs):\n    <span class=\"cm\"># Forward (all 4 samples)</span>\n    z1 = W1 @ X.T + b1; a1 = sigmoid(z1)\n    z2 = W2 @ a1 + b2; y_pred = sigmoid(z2)\n    loss = np.mean((y_pred.T - y)**<span class=\"num\">2</span>)\n    losses.append(loss)\n    \n    <span class=\"cm\"># Backward</span>\n    dL_dyp = <span class=\"num\">2</span>*(y_pred.T - y)/X.shape[<span class=\"num\">0</span>]\n    dL_dz2 = dL_dyp.T * sig_deriv(z2)\n    dL_dW2 = dL_dz2 @ a1.T; dL_db2 = np.sum(dL_dz2, axis=<span class=\"num\">1</span>, keepdims=<span class=\"kw\">True</span>)\n    dL_da1 = W2.T @ dL_dz2; dL_dz1 = dL_da1 * sig_deriv(z1)\n    dL_dW1 = dL_dz1 @ X; dL_db1 = np.sum(dL_dz1, axis=<span class=\"num\">1</span>, keepdims=<span class=\"kw\">True</span>)\n    \n    <span class=\"cm\"># Update</span>\n    W2 -= lr * dL_dW2; b2 -= lr * dL_db2\n    W1 -= lr * dL_dW1; b1 -= lr * dL_db1\n\n<span class=\"fn\">print</span>(<span class=\"str\">f'Epoch 0 loss: {losses[0]:.6f}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'Epoch 500 loss: {losses[499]:.6f}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'Epoch 999 loss: {losses[999]:.6f}'</span>)</code></pre>",
+     "source": "import numpy as np\n\nnp.random.seed(42)\nX = np.array([[0,0],[0,1],[1,0],[1,1]])\ny = np.array([[0],[1],[1],[0]])  # XOR truth table\n\ndef sigmoid(x): return 1/(1+np.exp(-x))\ndef sig_deriv(x): return sigmoid(x)*(1-sigmoid(x))\n\n# Network: 2→4→1\nW1 = np.random.randn(4,2) * 0.5; b1 = np.zeros((4,1))\nW2 = np.random.randn(1,4) * 0.5; b2 = np.zeros((1,1))\nlr = 0.5; epochs = 1000\n\nlosses = []\nfor epoch in range(epochs):\n    # Forward (all 4 samples)\n    z1 = W1 @ X.T + b1; a1 = sigmoid(z1)\n    z2 = W2 @ a1 + b2; y_pred = sigmoid(z2)\n    loss = np.mean((y_pred.T - y)**2)\n    losses.append(loss)\n    \n    # Backward\n    dL_dyp = 2*(y_pred.T - y)/X.shape[0]\n    dL_dz2 = dL_dyp.T * sig_deriv(z2)\n    dL_dW2 = dL_dz2 @ a1.T; dL_db2 = np.sum(dL_dz2, axis=1, keepdims=True)\n    dL_da1 = W2.T @ dL_dz2; dL_dz1 = dL_da1 * sig_deriv(z1)\n    dL_dW1 = dL_dz1 @ X; dL_db1 = np.sum(dL_dz1, axis=1, keepdims=True)\n    \n    # Update\n    W2 -= lr * dL_dW2; b2 -= lr * dL_db2\n    W1 -= lr * dL_dW1; b1 -= lr * dL_db1\n\nprint(f'Epoch 0 loss: {losses[0]:.6f}')\nprint(f'Epoch 500 loss: {losses[499]:.6f}')\nprint(f'Epoch 999 loss: {losses[999]:.6f}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Epoch 0 loss: 0.252779\nEpoch 500 loss: 0.247342\nEpoch 999 loss: 0.207906\n\nPredictions vs truth:\n  Input [0 0] → pred 0.3516 (true: 0)\n  Input [0 1] → pred 0.5772 (true: 1)\n  Input [1 0] → pred 0.5476 (true: 1)\n  Input [1 1] → pred 0.5691 (true: 0)\nAccuracy: 75.0%</span></pre>",
+     "source": "Epoch 0 loss: 0.252779\nEpoch 500 loss: 0.247342\nEpoch 999 loss: 0.207906\n\nPredictions vs truth:\n  Input [0 0] → pred 0.3516 (true: 0)\n  Input [0 1] → pred 0.5772 (true: 1)\n  Input [1 0] → pred 0.5476 (true: 1)\n  Input [1 1] → pred 0.5691 (true: 0)\nAccuracy: 75.0%"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> 75% accuracy on XOR after 1000 epochs is mediocre. The loss barely moved (0.253 → 0.208). This is because sigmoid's vanishing gradient makes it hard to train. In the mini-project (Lesson 0010), we'll use ReLU + softmax + cross-entropy and get 97%+ on real digit classification. The choice of activation function and loss function matters enormously.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "metrics",
+   "title": "Loss Functions — Measuring Wrongness",
+   "blocks": [
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Loss Function</th><th>Formula</th><th>When to use</th></tr>\n<tr><td>MSE (Mean Squared Error)</td><td>Σ(y_pred - y_true)² / N</td><td>Regression (predicting continuous values)</td></tr>\n<tr><td>Binary Cross-Entropy</td><td>-Σ[y·log(ŷ) + (1-y)·log(1-ŷ)]</td><td>Binary classification</td></tr>\n<tr><td>Categorical Cross-Entropy</td><td>-Σ y·log(ŷ)</td><td>Multi-class classification</td></tr>\n</table>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Plain-English: Cross-Entropy</h3>\n<p>Cross-entropy measures the \"surprise\" between the true distribution and the predicted distribution. If the model predicts 0.99 for the correct class, the surprise is low (log(0.99) ≈ -0.01). If it predicts 0.01 for the correct class, the surprise is high (log(0.01) = -4.6). The loss is the average surprise.</p>\n<p><strong>One-line intuition:</strong> MSE punishes small errors mildly; cross-entropy punishes confident wrong answers severely.</p>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Think of loss as \"how embarrassed should the model be?\" MSE is like a gentle teacher — small mistakes get small penalties. Cross-entropy is like a strict examiner — if you're confidently wrong, you get penalized hard. For classification, you want the strict examiner.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "generalization",
+   "title": "Generalization — Train vs. Test",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Golden Rule</h3>\n<p>Never evaluate on training data. Always split: <strong>train</strong> (learn from this), <strong>test</strong> (evaluate on this). If your model does well on training but poorly on test, it has <strong>overfit</strong> — it memorized the training data instead of learning general patterns.</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Risks &amp; Edge Cases:</strong>\n<ul>\n<li><strong>Overfitting</strong>: Model memorizes training data, fails on new data. Fix: more data, regularization (dropout, weight decay), early stopping.</li>\n<li><strong>Underfitting</strong>: Model is too simple to capture the pattern. Fix: bigger network, more training, better features.</li>\n<li><strong>Data leakage</strong>: Test data accidentally leaks into training. Fix: strict train/test split before any preprocessing.</li>\n<li><strong>Batch size effects</strong>: Small batches (32) give noisy but useful gradients. Large batches (512+) are stable but may generalize worse. Sweet spot: 32-128.</li>\n</ul>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Overfitting is like a student who memorizes past exam questions but can't solve new ones. They get 100% on the practice test (training) but 60% on the real exam (test). The solution isn't to study harder — it's to study <em>differently</em> (regularization, dropout, more varied data).\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Mini-Project: Build a Digit Classifier</h3>\n<p>Lesson 0010 is the capstone of Track 1. You'll build a neural network from scratch (pure NumPy) that classifies handwritten digits (0-9) with 97%+ accuracy. No sklearn ML — just the math you've learned, applied to real data.</p>\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Training Loop Order",
+   "question": "What is the correct order of operations in a training loop?",
+   "options": [
+    "Backward → forward → compute loss → update",
+    "Forward → compute loss → backward → update",
+    "Update → forward → backward → compute loss",
+    "Compute loss → forward → update → backward"
+   ],
+   "correct": 1,
+   "explain": "You must forward pass to get predictions, then compute loss from those predictions, then backward pass to get gradients, then update weights. The gradients depend on the current forward pass — you can't backward before forwarding.",
+   "explain_html": "You must forward pass to get predictions, then compute loss from those predictions, then backward pass to get gradients, then update weights. The gradients depend on the current forward pass — you can't backward before forwarding.\n"
+  },
+  {
+   "category": "Q2 — XOR Significance",
+   "question": "Why is the XOR problem historically important?",
+   "options": [
+    "It was the first problem solved by deep learning",
+    "It's not linearly separable — proved that single-layer perceptrons have limits",
+    "It's the fastest way to train a neural network",
+    "It was invented by Hinton in 2012"
+   ],
+   "correct": 1,
+   "explain": "In 1969, Minsky and Papert showed that a single-layer perceptron cannot solve XOR because XOR is not linearly separable (you can't draw one line to separate the classes). This finding caused the first AI winter. The solution — hidden layers — was known but underappreciated until the 1980s backpropagation revival.",
+   "explain_html": "In 1969, Minsky and Papert showed that a single-layer perceptron cannot solve XOR because XOR is not linearly separable (you can't draw one line to separate the classes). This finding caused the first AI winter. The solution — hidden layers — was known but underappreciated until the 1980s backpropagation revival.\n"
+  },
+  {
+   "category": "Q3 — Loss Function Choice",
+   "question": "You're building a model to classify images as cat or dog (binary). Which loss function should you use?",
+   "options": [
+    "Mean Squared Error (MSE)",
+    "Binary Cross-Entropy",
+    "Categorical Cross-Entropy",
+    "L1 Loss (Mean Absolute Error)"
+   ],
+   "correct": 1,
+   "explain": "Binary cross-entropy is the standard for binary classification. It penalizes confident wrong answers heavily (log of near-zero), which is what you want for classification. MSE is for regression; categorical cross-entropy is for multi-class (>2 categories).",
+   "explain_html": "Binary cross-entropy is the standard for binary classification. It penalizes confident wrong answers heavily (log of near-zero), which is what you want for classification. MSE is for regression; categorical cross-entropy is for multi-class (&gt;2 categories).\n"
+  },
+  {
+   "category": "Q4 — Overfitting",
+   "question": "Your model gets 99% accuracy on training data but 70% on test data. What's happening and what should you do?",
+   "options": [
+    "Underfitting — increase model complexity",
+    "Overfitting — add dropout, weight decay, or get more training data",
+    "Learning rate too high — decrease it",
+    "The test data is wrong — relabel it"
+   ],
+   "correct": 1,
+   "explain": "The 29% gap between train and test accuracy is overfitting — the model memorized training data. Solutions: (1) Dropout — randomly deactivate neurons during training, forcing the network to learn robust features. (2) Weight decay (L2 regularization) — penalize large weights. (3) More training data. (4) Early stopping — stop training when test loss starts increasing.",
+   "explain_html": "The 29% gap between train and test accuracy is overfitting — the model memorized training data. Solutions: (1) Dropout — randomly deactivate neurons during training, forcing the network to learn robust features. (2) Weight decay (L2 regularization) — penalize large weights. (3) More training data. (4) Early stopping — stop training when test loss starts increasing.\n"
+  },
+  {
+   "category": "Q5 — System Thinking",
+   "question": "In the XOR training, the loss barely decreased (0.253 → 0.208) over 1000 epochs. What's the most likely root cause?",
+   "options": [
+    "The learning rate is too low (0.5)",
+    "Sigmoid's vanishing gradient — the derivative maxes at 0.25, making deep training slow",
+    "The network is too small (2→4→1)",
+    "XOR is impossible to learn"
+   ],
+   "correct": 1,
+   "explain": "Sigmoid's derivative is at most 0.25, so each backward pass loses at least 75% of the gradient signal. In a 2-layer network this means gradients are at most 0.25 × 0.25 = 0.0625 of the error signal. Switching to ReLU (derivative = 1 for positive z) and cross-entropy loss would make training much faster. The mini-project in the next lesson uses exactly this.",
+   "explain_html": "Sigmoid's derivative is at most 0.25, so each backward pass loses at least 75% of the gradient signal. In a 2-layer network this means gradients are at most 0.25 × 0.25 = 0.0625 of the error signal. Switching to ReLU (derivative = 1 for positive z) and cross-entropy loss would make training much faster. The mini-project in the next lesson uses exactly this.\n"
+  }
+ ],
+ "prev": 8,
+ "next": 10,
+ "repairs": [],
+ "file": "0009-training-loop-loss-accuracy.html",
+ "heading": "📚 Module 8, Lesson 0009: The Training Loop — Loss, Accuracy, Generalization"
+}

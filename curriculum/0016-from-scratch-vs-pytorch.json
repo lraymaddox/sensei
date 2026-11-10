@@ -1,0 +1,151 @@
+{
+ "title": "From Scratch vs PyTorch — Side by Side",
+ "module": 15,
+ "number": 16,
+ "track": "Track 2: PyTorch",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>You built it by hand in Track 1. Now see what PyTorch gives you and what it hides.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Building from scratch taught you what happens inside the engine. PyTorch is an automatic transmission — you don't need to think about the clutch, but you know exactly what's happening when you step on the gas. The abstraction saves time without hiding understanding.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "comparison",
+   "title": "The Same Operation, Two Ways",
+   "blocks": [
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Operation</th><th>From Scratch (NumPy)</th><th>PyTorch</th></tr>\n<tr><td>Weight init</td><td><code>np.random.randn(64,32) * sqrt(2/64)</code></td><td><code>nn.Linear(64,32)</code> (automatic)</td></tr>\n<tr><td>Forward</td><td><code>X @ W + b → relu</code></td><td><code>F.relu(self.fc1(x))</code></td></tr>\n<tr><td>Loss</td><td><code>-np.sum(y * np.log(softmax(z)))</code></td><td><code>nn.CrossEntropyLoss()(out, y)</code></td></tr>\n<tr><td>Backward</td><td>8 lines of chain rule</td><td><code>loss.backward()</code> (1 line)</td></tr>\n<tr><td>Update</td><td><code>W -= lr * dW</code></td><td><code>optimizer.step()</code> (1 line)</td></tr>\n</table>"
+    }
+   ]
+  },
+  {
+   "id": "code",
+   "title": "Real Code, Same Network, Same Output",
+   "blocks": [
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np, torch, torch.nn <span class=\"kw\">as</span> nn, torch.nn.functional <span class=\"kw\">as</span> F\nnp.random.seed(<span class=\"num\">42</span>); torch.manual_seed(<span class=\"num\">42</span>)\n\n<span class=\"cm\"># --- NumPy from scratch ---</span>\nW_np = np.random.randn(<span class=\"num\">64</span>, <span class=\"num\">32</span>) * <span class=\"num\">0.125</span>; b_np = np.zeros(<span class=\"num\">32</span>)\nx_np = np.random.randn(<span class=\"num\">4</span>, <span class=\"num\">64</span>)\na_np = np.maximum(<span class=\"num\">0</span>, x_np @ W_np + b_np)\n<span class=\"fn\">print</span>(<span class=\"str\">f'NumPy output: {a_np[0, :3]}'</span>)\n\n<span class=\"cm\"># --- PyTorch equivalent ---</span>\nW_pt = torch.tensor(W_np, dtype=torch.float32); b_pt = torch.tensor(b_np)\nx_pt = torch.tensor(x_np, dtype=torch.float32)\na_pt = F.relu(x_pt @ W_pt + b_pt)\n<span class=\"fn\">print</span>(<span class=\"str\">f'PyTorch output: {a_pt[0, :3]}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'Same values? {np.allclose(a_np, a_pt.numpy())}'</span>)</code></pre>",
+     "source": "import numpy as np, torch, torch.nn as nn, torch.nn.functional as F\nnp.random.seed(42); torch.manual_seed(42)\n\n# --- NumPy from scratch ---\nW_np = np.random.randn(64, 32) * 0.125; b_np = np.zeros(32)\nx_np = np.random.randn(4, 64)\na_np = np.maximum(0, x_np @ W_np + b_np)\nprint(f'NumPy output: {a_np[0, :3]}')\n\n# --- PyTorch equivalent ---\nW_pt = torch.tensor(W_np, dtype=torch.float32); b_pt = torch.tensor(b_np)\nx_pt = torch.tensor(x_np, dtype=torch.float32)\na_pt = F.relu(x_pt @ W_pt + b_pt)\nprint(f'PyTorch output: {a_pt[0, :3]}')\nprint(f'Same values? {np.allclose(a_np, a_pt.numpy())}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">NumPy output: [0.63493199 0.         0.        ]\nPyTorch output: tensor([0.6349, 0.0000, 0.0000])\nSame values? True</span></pre>",
+     "source": "NumPy output: [0.63493199 0.         0.        ]\nPyTorch output: tensor([0.6349, 0.0000, 0.0000])\nSame values? True"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Lines of Code Comparison</h3>\n<pre>From scratch forward pass:     ~4 lines\nPyTorch forward pass:          ~2 lines\nFrom scratch backward pass:    ~8 lines\nPyTorch backward pass:         1 line (loss.backward())\nFrom scratch weight update:    ~4 lines\nPyTorch weight update:         1 line (optimizer.step())</pre>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "abstractions",
+   "title": "What PyTorch Hides (and Why It Matters)",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>1. Autograd — The Computation Graph</h3>\n<p>When you write <code>z = x @ W + b</code>, PyTorch silently records this operation in a <strong>computation graph</strong>. When you call <code>loss.backward()</code>, it walks this graph backwards, applying the chain rule automatically. You never see the 8 lines of manual gradient code — but they're running under the hood.</p>\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>2. nn.Module — Parameter Management</h3>\n<p><code>nn.Linear(64, 32)</code> creates W and b, initializes them with He init, registers them as parameters, and tracks them for <code>model.parameters()</code>. In scratch code, you manage 4 weight matrices + 4 bias vectors manually.</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> The abstraction is <em>transparent</em> — you can inspect every operation. <code>model.fc1.weight</code> shows the actual weight matrix. <code>loss.grad_fn</code> shows the computation graph. PyTorch doesn't hide the math; it automates the bookkeeping. This is fundamentally different from \"black box\" frameworks.\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Risks:</strong>\n<ul>\n<li><strong>Forgetting <code>zero_grad()</code></strong>: Gradients accumulate by default. If you don't clear them, gradients from the previous batch leak into the current one.</li>\n<li><strong>Forgetting <code>model.eval()</code></strong>: Dropout and batch norm behave differently in train vs eval mode. Forgetting this causes inconsistent results.</li>\n<li><strong>In-place operations</strong>: <code>x += 1</code> on a tensor that needs gradients breaks the computation graph. Use <code>x = x + 1</code> instead.</li>\n</ul>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Autograd",
+   "question": "When you call loss.backward() in PyTorch, what actually happens?",
+   "options": [
+    "It runs the forward pass again with different weights",
+    "It walks the computation graph backwards, applying the chain rule to compute gradients for every parameter",
+    "It updates the weights using gradient descent",
+    "It saves the model to disk"
+   ],
+   "correct": 1,
+   "explain": "backward() traverses the computation graph that was built during the forward pass. At each node, it applies the chain rule to accumulate gradients into each parameter's .grad attribute. The manual 8 lines of backprop from Track 1 run automatically. You still need optimizer.step() to actually update the weights.",
+   "explain_html": "backward() traverses the computation graph that was built during the forward pass. At each node, it applies the chain rule to accumulate gradients into each parameter's .grad attribute. The manual 8 lines of backprop from Track 1 run automatically. You still need optimizer.step() to actually update the weights.\n"
+  },
+  {
+   "category": "Q2 — Same Values",
+   "question": "The NumPy and PyTorch outputs were identical. Why?",
+   "options": [
+    "PyTorch uses NumPy internally",
+    "Same weights, same inputs, same math (matrix multiply + ReLU) — the operations are mathematically identical regardless of library",
+    "Coincidence",
+    "PyTorch copied NumPy's code"
+   ],
+   "correct": 1,
+   "explain": "The math is the same. Matrix multiplication and ReLU are deterministic operations. Whether you compute them in NumPy or PyTorch, if the inputs and weights are the same, the outputs are the same. The difference is what happens AFTER: PyTorch records the graph for backward(), NumPy doesn't.",
+   "explain_html": "The math is the same. Matrix multiplication and ReLU are deterministic operations. Whether you compute them in NumPy or PyTorch, if the inputs and weights are the same, the outputs are the same. The difference is what happens AFTER: PyTorch records the graph for backward(), NumPy doesn't.\n"
+  },
+  {
+   "category": "Q3 — zero_grad()",
+   "question": "Why must you call optimizer.zero_grad() before loss.backward()?",
+   "options": [
+    "To reset the model weights",
+    "PyTorch accumulates gradients by default — without clearing, new gradients add to stale ones from the previous batch",
+    "To clear the computation graph",
+    "It's optional and only matters for debugging"
+   ],
+   "correct": 1,
+   "explain": "PyTorch accumulates gradients into .grad on each backward(). This is intentional — it lets you compute gradients across multiple mini-batches before updating (useful for gradient accumulation). But in a standard training loop, you want fresh gradients each iteration, so you must clear them first.",
+   "explain_html": "PyTorch accumulates gradients into .grad on each backward(). This is intentional — it lets you compute gradients across multiple mini-batches before updating (useful for gradient accumulation). But in a standard training loop, you want fresh gradients each iteration, so you must clear them first.\n"
+  },
+  {
+   "category": "Q4 — Abstraction",
+   "question": "Which of these is NOT hidden by PyTorch's abstractions?",
+   "options": [
+    "The chain rule computation",
+    "Weight initialization",
+    "The actual weight values — you can always inspect them via model.parameters()",
+    "Gradient accumulation"
+   ],
+   "correct": 2,
+   "explain": "PyTorch automates computation, not transparency. You can inspect model.fc1.weight to see the actual weight matrix. You can print loss.grad_fn to see the computation graph. You can hook into any layer's forward or backward pass. This transparency is what makes PyTorch the research community's preferred framework.",
+   "explain_html": "PyTorch automates computation, not transparency. You can inspect model.fc1.weight to see the actual weight matrix. You can print loss.grad_fn to see the computation graph. You can hook into any layer's forward or backward pass. This transparency is what makes PyTorch the research community's preferred framework.\n"
+  },
+  {
+   "category": "Q5 — System Thinking",
+   "question": "You built a digit classifier from scratch (Track 1) and will build one in PyTorch (Track 2). What's the primary benefit of having done it from scratch first?",
+   "options": [
+    "The from-scratch code runs faster",
+    "When PyTorch gives you a weird result, you know what should be happening under the hood and can debug it",
+    "You can avoid using PyTorch entirely",
+    "It's a tradition in the ML community"
+   ],
+   "correct": 1,
+   "explain": "Understanding the mechanics (chain rule, gradient flow, initialization, batch effects) means you can: (1) debug silently wrong results, (2) choose the right architecture/loss/optimizer for a new problem, (3) implement custom layers or losses, (4) read research papers and understand what's novel. PyTorch is a tool; understanding is the skill.",
+   "explain_html": "Understanding the mechanics (chain rule, gradient flow, initialization, batch effects) means you can: (1) debug silently wrong results, (2) choose the right architecture/loss/optimizer for a new problem, (3) implement custom layers or losses, (4) read research papers and understand what's novel. PyTorch is a tool; understanding is the skill.\n"
+  }
+ ],
+ "prev": 15,
+ "next": 17,
+ "repairs": [],
+ "file": "0016-from-scratch-vs-pytorch.html",
+ "heading": "📚 Module 15, Lesson 0016: From Scratch vs PyTorch — Side by Side"
+}

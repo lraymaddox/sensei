@@ -19,6 +19,20 @@ CREATE TABLE IF NOT EXISTS lessons (
   error text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE lessons ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'paper';
+ALTER TABLE lessons ADD COLUMN IF NOT EXISTS number int;
+ALTER TABLE lessons ADD COLUMN IF NOT EXISTS doc jsonb;
+ALTER TABLE lessons ADD COLUMN IF NOT EXISTS conversion jsonb;
+ALTER TABLE lessons ADD COLUMN IF NOT EXISTS record text;
+CREATE UNIQUE INDEX IF NOT EXISTS lessons_number ON lessons(number) WHERE number IS NOT NULL;
+CREATE TABLE IF NOT EXISTS quiz_attempts (
+  id bigserial PRIMARY KEY,
+  lesson_id uuid NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+  score int NOT NULL,
+  total int NOT NULL,
+  answers jsonb NOT NULL,
+  taken_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS eval_checks (
   id bigserial PRIMARY KEY,
   lesson_id uuid NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,

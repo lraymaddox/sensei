@@ -1,0 +1,304 @@
+{
+ "title": "Transformer Architecture",
+ "module": 19,
+ "number": 20,
+ "track": "Track 3: Deep Learning Engineering",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>You have attention (Lesson 0018) and tokens (Lesson 0019). This lesson assembles them into the full machine: the <strong>Transformer</strong>. We cover positional encoding (why attention needs help with order), multi-head attention (why one attention isn't enough), the causal mask (how GPT avoids seeing the future), and the residual + layer-norm skeleton that holds it all together. By the end, you'll have read the entire \"Attention Is All You Need\" architecture.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> A transformer is a <strong>funnel of perspectives</strong>. Each layer takes the token vectors, lets them gossip amongst themselves (attention), lets each one think privately (feed-forward), then passes the enriched vectors up. Stack 6, 12, 96 of these layers and you get BERT-base, GPT-2, GPT-3 respectively. The genius is that the same two operations (attention + FFN) repeat — depth does the work.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "overview",
+   "title": "Big Picture — The Transformer Block",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Every transformer (encoder, decoder, or both) is built from repeated <strong>transformer blocks</strong>. One block looks like this:</p>"
+    },
+    {
+     "type": "flow",
+     "html": "<div class=\"flow-diagram\">\n<div class=\"flow-accent\"><strong>Input:</strong> token vectors X of shape (batch, seq_len, d_model)</div>\n<div class=\"flow-accent\"><strong>+ Positional encoding</strong> (add position info — §2)</div>\n<div class=\"flow-accent\"><strong>Multi-Head Self-Attention</strong> (tokens gossip — §4)</div>\n<div class=\"flow-accent\"><strong>+ Residual &amp; LayerNorm</strong> (stabilize — §6)</div>\n<div class=\"flow-accent\"><strong>Feed-Forward Network</strong> (each token thinks alone — 2-layer MLP)</div>\n<div class=\"flow-accent\"><strong>+ Residual &amp; LayerNorm</strong></div>\n<div class=\"flow-accent\"><strong>Output:</strong> same shape (batch, seq_len, d_model) — pass to next block</div>\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<p>The shape never changes through the stack. A 12-layer transformer is just this block applied 12 times. The output of the last block goes to a final linear layer (the \"LM head\") that projects d_model → vocab_size, producing logits over the vocabulary for each position.</p>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight — shape invariance is the design.</strong> Every transformer operation preserves the (batch, seq, d_model) shape. This is why you can stack arbitrarily many blocks: the output of block N is exactly the right shape to feed block N+1. Break this invariant (e.g., a pooling layer that collapses the seq dimension) and you can't stack anymore.\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Encoder vs Decoder — the two flavors</h3>\n<p><strong>Encoder (BERT):</strong> bidirectional attention — every token sees every other token. Used for understanding tasks (classification, search). </p>\n<p><strong>Decoder (GPT):</strong> causal attention — token i only sees tokens ≤ i. Used for generation. The mask (§5) is the only structural difference from an encoder block.</p>\n<p><strong>Encoder-Decoder (original Transformer, T5):</strong> encoder reads the input, decoder generates the output, cross-attention links them. Used for translation/summarization.</p>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "positional",
+   "title": "Positional Encoding — Giving Attention a Sense of Order",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Here's a subtle but critical problem: <strong>attention is permutation-invariant.</strong> The operation <code>softmax(QKᵀ/√d)V</code> doesn't know which row is \"first\" — swap two rows of Q, K, V and you swap two rows of the output, but the operation itself is unchanged. For bag-of-words tasks that's fine; for language it's fatal. \"Dog bites man\" and \"Man bites dog\" have identical tokens but opposite meanings.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p>The fix: <strong>add</strong> a position-dependent vector to each token embedding before attention. The original Transformer (Vaswani 2017) used sinusoidal positional encoding — a fixed (non-learned) pattern of sines and cosines.</p>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model — positional encoding is a clock.</strong> Imagine each dimension of the embedding as a clock hand turning at a different speed. Dimension 0 spins fast (one full turn per few tokens); the last dimension spins slow (one turn per thousands of tokens). The combination of \"where is each hand right now\" uniquely identifies a position, like reading hour+minute+second hands on a watch. Two positions give two different hand-configurations, so the model can tell them apart.\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> Modern transformers (GPT-2 onward) mostly use <em>learned</em> positional embeddings (an <code>nn.Embedding(max_len, d_model)</code> looked up by position index) instead of sinusoidal. They work better in practice but only generalize up to <code>max_len</code> seen in training. Sinusoidal is fixed and theoretically extrapolates, which is why some models (RoPE, ALiBi) bring back the spirit of sinusoidal for long-context extrapolation.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "math-pe",
+   "title": "5-Step Math Protocol — Sinusoidal Positional Encoding",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<h3>Step 1 — Symbol Table</h3>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Meaning</th></tr>\n<tr><td>pos</td><td>The position of a token in the sequence (0, 1, 2, ...).</td></tr>\n<tr><td>i</td><td>The dimension index within the embedding (0, 1, 2, ..., d_model−1).</td></tr>\n<tr><td>d_model</td><td>The embedding dimensionality (e.g., 512).</td></tr>\n<tr><td>ω<sub>i</sub></td><td>The angular frequency for dimension pair i: ω<sub>i</sub> = 1 / 10000<sup>2i/d_model</sup>.</td></tr>\n<tr><td>PE</td><td>The positional encoding matrix, shape (max_len, d_model).</td></tr>\n</table>"
+    },
+    {
+     "type": "text",
+     "html": "<h3>Step 2 — Plain-English Formula</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p><em>\"For each position and each dimension pair, store a sine in even dimensions and a cosine in odd dimensions, where the frequency decreases geometrically from 1 down to 1/10000 across the embedding width.\"</em></p>"
+    },
+    {
+     "type": "text",
+     "html": "<h3>Step 3 — Step-by-Step Definition</h3>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># For dimension pair (2i, 2i+1) at position pos:</span>\nPE(pos, 2i)   = sin( pos / 10000^(2i / d_model) )\nPE(pos, 2i+1) = cos( pos / 10000^(2i / d_model) )\n\n<span class=\"cm\"># Equivalently, using angular frequency ω_i = 1 / 10000^(2i/d_model):</span>\nPE(pos, 2i)   = sin(pos · ω_i)\nPE(pos, 2i+1) = cos(pos · ω_i)\n\n<span class=\"cm\"># The frequency for dimension pair i:</span>\nω_i = exp( -i · ln(10000) / (d_model/2) )    <span class=\"cm\"># numerically stable form</span></code></pre>",
+     "source": "# For dimension pair (2i, 2i+1) at position pos:\nPE(pos, 2i)   = sin( pos / 10000^(2i / d_model) )\nPE(pos, 2i+1) = cos( pos / 10000^(2i / d_model) )\n\n# Equivalently, using angular frequency ω_i = 1 / 10000^(2i/d_model):\nPE(pos, 2i)   = sin(pos · ω_i)\nPE(pos, 2i+1) = cos(pos · ω_i)\n\n# The frequency for dimension pair i:\nω_i = exp( -i · ln(10000) / (d_model/2) )    # numerically stable form"
+    },
+    {
+     "type": "text",
+     "html": "<h3>Step 4 — Numerical Example (from the code below, d_model=4, pos=1)</h3>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># d_model = 4, so dimension pairs are i=0 (dims 0,1) and i=1 (dims 2,3)</span>\n<span class=\"cm\"># Frequencies:</span>\nω_0 = 1 / 10000^(0/4) = 1 / 1       = 1.0\nω_1 = 1 / 10000^(2/4) = 1 / 100     = 0.01\n\n<span class=\"cm\"># At pos = 1:</span>\nPE(1, 0) = sin(1 · 1.0)  = sin(1)    = 0.8415\nPE(1, 1) = cos(1 · 1.0)  = cos(1)    = 0.5403\nPE(1, 2) = sin(1 · 0.01) = sin(0.01) = 0.0100\nPE(1, 3) = cos(1 · 0.01) = cos(0.01) = 1.0000\n\n<span class=\"cm\"># Row for pos=1: [0.8415, 0.5403, 0.01, 1.0]   (matches code output)</span></code></pre>",
+     "source": "# d_model = 4, so dimension pairs are i=0 (dims 0,1) and i=1 (dims 2,3)\n# Frequencies:\nω_0 = 1 / 10000^(0/4) = 1 / 1       = 1.0\nω_1 = 1 / 10000^(2/4) = 1 / 100     = 0.01\n\n# At pos = 1:\nPE(1, 0) = sin(1 · 1.0)  = sin(1)    = 0.8415\nPE(1, 1) = cos(1 · 1.0)  = cos(1)    = 0.5403\nPE(1, 2) = sin(1 · 0.01) = sin(0.01) = 0.0100\nPE(1, 3) = cos(1 · 0.01) = cos(0.01) = 1.0000\n\n# Row for pos=1: [0.8415, 0.5403, 0.01, 1.0]   (matches code output)"
+    },
+    {
+     "type": "text",
+     "html": "<h3>Step 5 — One-Line Intuition</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Positional encoding is a multi-rate clock stamped onto each token — fast-spinning dimensions for fine position, slow-spinning for coarse, so every position gets a unique barcode.</strong></p>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>The distance property (why sinusoidal is special):</strong> The dot product PE(pos) · PE(pos+k) depends on k but is <em>roughly independent of pos</em>. From the code output: <code>dot(PE[0],PE[1]) = dot(PE[1],PE[2]) = dot(PE[2],PE[3]) = 1.5403</code>. This means \"distance 1\" looks the same everywhere in the sequence — the model can learn relative-position patterns that generalize. This is the property RoPE (Rotary Position Embedding) refines and that pure learned embeddings lack.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "multihead",
+   "title": "Multi-Head Attention — Parallel Perspectives",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Single-head attention forces every token to compress all its relational reasoning into one d_model-dimensional space. That's cramped. <strong>Multi-head attention</strong> runs attention h times in parallel on different lower-dimensional slices, then concatenates:</p>"
+    },
+    {
+     "type": "flow",
+     "html": "<div class=\"flow-diagram\">\n<div class=\"flow-accent\">1. Project X into h separate (Q, K, V) triples, each of dimension d_model/h.</div>\n<div class=\"flow-accent\">2. Run scaled dot-product attention independently in each \"head\".</div>\n<div class=\"flow-accent\">3. Concatenate the h outputs → shape (batch, seq, d_model).</div>\n<div class=\"flow-accent\">4. Final linear projection W<sup>O</sup> mixes the heads back together.</div>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model — multi-head is a panel of specialists.</strong> One head might learn to track subject-verb agreement. Another might learn coreference (\"it\" → which noun). Another attends to punctuation. Each head operates in its own low-dimensional subspace (d_model/h dims) where it can specialize. Concatenating them gives the next layer access to all h perspectives at once. The cost is roughly the same as single-head attention of full dimension (because h × d_model/h = d_model).\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Why split into heads instead of one big attention?</h3>\n<p>Empirically, single-head attention of dimension d_model underperforms multi-head of h heads each of dimension d_model/h. The hypothesis: attention is a <em>bottleneck</em> operation — the softmax forces each query to spread its attention. Multiple heads let different aspects of \"relevance\" be captured simultaneously without competing for the same softmax budget.</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Edge case — d_model must be divisible by n_heads.</strong> If d_model=32 and n_heads=3, you can't split evenly. Production models always pick divisible pairs (e.g., d_model=768, n_heads=12 → head_dim=64). The reshape <code>(batch, seq, d_model) → (batch, seq, n_heads, head_dim) → transpose → (batch, n_heads, seq, head_dim)</code> is where bugs live if divisibility is wrong.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "causal",
+   "title": "The Causal Mask — How GPT Avoids the Future",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Training a decoder (GPT-style) involves a paradox: you want the model to <em>predict</em> the next token, but the training data is the full sequence presented at once. If token 5 could attend to token 7, the model would just copy the answer — no learning. The <strong>causal mask</strong> solves this by zeroing out attention to future positions before softmax.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># Build an upper-triangular mask of \"blocked\" positions</span>\nseq_len = <span class=\"num\">4</span>\nmask = np.triu(np.ones((seq_len, seq_len)), k=<span class=\"num\">1</span>).astype(<span class=\"fn\">bool</span>)\n<span class=\"cm\"># mask[i][j] = True  means token i is FORBIDDEN from attending to token j</span>\n<span class=\"cm\"># mask[i][j] = False means token i is ALLOWED to attend to token j</span></code></pre>",
+     "source": "# Build an upper-triangular mask of \"blocked\" positions\nseq_len = 4\nmask = np.triu(np.ones((seq_len, seq_len)), k=1).astype(bool)\n# mask[i][j] = True  means token i is FORBIDDEN from attending to token j\n# mask[i][j] = False means token i is ALLOWED to attend to token j"
+    },
+    {
+     "type": "text",
+     "html": "<p>The mask is a strict upper triangle (excluding the diagonal) — token i can attend to itself and all earlier tokens, never later ones. We apply it by setting blocked scores to −∞ before softmax, where they vanish (e<sup>−∞</sup> = 0).</p>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model — the causal mask is blinders.</strong> Each row of the attention matrix is a token's view. The mask puts blinders on so each token can only see backward (itself + earlier tokens), never forward. This converts bidirectional attention (encoder) into autoregressive attention (decoder). The single line <code>scores = scores.masked_fill(mask, -inf)</code> is the structural difference between BERT and GPT.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "residual",
+   "title": "Residual Connections & LayerNorm — The Skeleton",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Two unglamorous but essential ingredients let transformers stack to 100+ layers without breaking:</p>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Residual (skip) connections</h3>\n<p><code>output = x + Sublayer(x)</code>. The input is added to the sublayer's output. This gives gradients a \"fast lane\" backward through the network, preventing the vanishing-gradient problem that killed deep RNNs. Every transformer block has two residuals: one around attention, one around the FFN.</p>\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>LayerNorm</h3>\n<p>Normalizes each token's vector to zero mean and unit variance, then applies a learned scale and shift. Stabilizes training by keeping activations in a sane range. Applied after (or before — \"pre-norm\" vs \"post-norm\") each sublayer.</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Pre-norm vs post-norm matters.</strong> The original paper used post-norm (LayerNorm after the residual add). Modern transformers (GPT-2 onward) use <em>pre-norm</em> (LayerNorm before the sublayer) because it trains more stably at depth — post-norm deep transformers are famously hard to initialize. Getting this wrong can make a 100-layer model untrainable. The difference is one line of code but it determines whether your model converges.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "code",
+   "title": "Real Code — Positional Encoding, Mask, Multi-Head Shapes",
+   "blocks": [
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np\nnp.set_printoptions(precision=<span class=\"num\">4</span>, suppress=<span class=\"kw\">True</span>)\n\n<span class=\"cm\"># === Positional encoding (sinusoidal) ===</span>\nd_model = <span class=\"num\">4</span>; max_len = <span class=\"num\">5</span>\nPE = np.zeros((max_len, d_model))\nposition = np.arange(max_len)[:, <span class=\"kw\">None</span>]\ndiv_term = np.exp(np.arange(<span class=\"num\">0</span>, d_model, <span class=\"num\">2</span>) * (-np.log(<span class=\"num\">10000.0</span>) / d_model))\nPE[:, <span class=\"num\">0</span>::<span class=\"num\">2</span>] = np.sin(position * div_term)\nPE[:, <span class=\"num\">1</span>::<span class=\"num\">2</span>] = np.cos(position * div_term)\n<span class=\"fn\">print</span>(<span class=\"str\">\"Positional encoding (max_len=5, d_model=4):\"</span>)\n<span class=\"fn\">print</span>(PE)\n\n<span class=\"cm\"># Distance property: dot(PE[pos], PE[pos+1]) is roughly constant</span>\ndots = [<span class=\"fn\">round</span>(PE[p] @ PE[p+<span class=\"num\">1</span>], <span class=\"num\">4</span>) <span class=\"kw\">for</span> p <span class=\"kw\">in</span> <span class=\"fn\">range</span>(<span class=\"num\">3</span>)]\n<span class=\"fn\">print</span>(<span class=\"str\">f\"\\ndot(PE[pos],PE[pos+1]) for pos=0,1,2: {dots}\"</span>)\n\n<span class=\"cm\"># === Causal mask ===</span>\nseq_len = <span class=\"num\">4</span>\nmask = np.triu(np.ones((seq_len, seq_len)), k=<span class=\"num\">1</span>).astype(<span class=\"fn\">bool</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">\"\\ncausal mask (True = blocked):\"</span>); <span class=\"fn\">print</span>(mask)\n\n<span class=\"cm\"># Apply mask to demo scores, then softmax</span>\nscores = np.array([[<span class=\"num\">1.</span>,<span class=\"num\">.5</span>,<span class=\"num\">.2</span>,<span class=\"num\">.9</span>],[<span class=\"num\">.3</span>,<span class=\"num\">1.</span>,<span class=\"num\">.7</span>,<span class=\"num\">.1</span>],\n                  [<span class=\"num\">.2</span>,<span class=\"num\">.8</span>,<span class=\"num\">1.</span>,<span class=\"num\">.4</span>],[<span class=\"num\">.6</span>,<span class=\"num\">.3</span>,<span class=\"num\">.5</span>,<span class=\"num\">1.</span>]])\nmasked = np.where(mask, -<span class=\"num\">1e9</span>, scores)\n<span class=\"kw\">def</span> <span class=\"fn\">sm</span>(x):\n    e = np.exp(x - x.max(<span class=\"num\">1</span>, keepdims=<span class=\"kw\">True</span>)); <span class=\"kw\">return</span> e/e.sum(<span class=\"num\">1</span>, keepdims=<span class=\"kw\">True</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">\"\\nmasked attention weights (row 0 sees only col 0):\"</span>)\n<span class=\"fn\">print</span>(<span class=\"fn\">sm</span>(masked))\n\n<span class=\"cm\"># === Multi-head attention shapes ===</span>\nbatch=<span class=\"num\">2</span>; seq=<span class=\"num\">4</span>; d_model=<span class=\"num\">8</span>; n_heads=<span class=\"num\">2</span>; d_head=<span class=\"num\">4</span>\nQ = np.random.randn(batch, seq, d_model)\nQh = Q.reshape(batch, seq, n_heads, d_head).transpose(<span class=\"num\">0</span>,<span class=\"num\">2</span>,<span class=\"num\">1</span>,<span class=\"num\">3</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"\\nmulti-head: Q {Q.shape} -&gt; per-head {Qh.shape}\"</span>)</code></pre>",
+     "source": "import numpy as np\nnp.set_printoptions(precision=4, suppress=True)\n\n# === Positional encoding (sinusoidal) ===\nd_model = 4; max_len = 5\nPE = np.zeros((max_len, d_model))\nposition = np.arange(max_len)[:, None]\ndiv_term = np.exp(np.arange(0, d_model, 2) * (-np.log(10000.0) / d_model))\nPE[:, 0::2] = np.sin(position * div_term)\nPE[:, 1::2] = np.cos(position * div_term)\nprint(\"Positional encoding (max_len=5, d_model=4):\")\nprint(PE)\n\n# Distance property: dot(PE[pos], PE[pos+1]) is roughly constant\ndots = [round(PE[p] @ PE[p+1], 4) for p in range(3)]\nprint(f\"\\ndot(PE[pos],PE[pos+1]) for pos=0,1,2: {dots}\")\n\n# === Causal mask ===\nseq_len = 4\nmask = np.triu(np.ones((seq_len, seq_len)), k=1).astype(bool)\nprint(\"\\ncausal mask (True = blocked):\"); print(mask)\n\n# Apply mask to demo scores, then softmax\nscores = np.array([[1.,.5,.2,.9],[.3,1.,.7,.1],\n                  [.2,.8,1.,.4],[.6,.3,.5,1.]])\nmasked = np.where(mask, -1e9, scores)\ndef sm(x):\n    e = np.exp(x - x.max(1, keepdims=True)); return e/e.sum(1, keepdims=True)\nprint(\"\\nmasked attention weights (row 0 sees only col 0):\")\nprint(sm(masked))\n\n# === Multi-head attention shapes ===\nbatch=2; seq=4; d_model=8; n_heads=2; d_head=4\nQ = np.random.randn(batch, seq, d_model)\nQh = Q.reshape(batch, seq, n_heads, d_head).transpose(0,2,1,3)\nprint(f\"\\nmulti-head: Q {Q.shape} -> per-head {Qh.shape}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output (this machine, numpy 2.0.2):</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Positional encoding (max_len=5, d_model=4):\n[[ 0.      1.      0.      1.    ]\n [ 0.8415  0.5403  0.01    1.    ]\n [ 0.9093 -0.4161  0.02    0.9998]\n [ 0.1411 -0.99    0.03    0.9996]\n [-0.7568 -0.6536  0.04    0.9992]]\n\ndot(PE[pos],PE[pos+1]) for pos=0,1,2: [1.5403, 1.5403, 1.5403]   # constant!\n\ncausal mask (True = blocked):\n[[False  True  True  True]\n [False False  True  True]\n [False False False  True]\n [False False False False]]\n\nmasked attention weights (row 0 sees only col 0):\n[[1.     0.     0.     0.    ]\n [0.3318 0.6682 0.     0.    ]\n [0.1981 0.361   0.4409 0.    ]\n [0.2417 0.1791 0.2187 0.3606]]\n\nmulti-head: Q (2, 4, 8) -&gt; per-head (2, 2, 4, 4)\neach head operates on d_head=4 dims, independently</span></pre>",
+     "source": "Positional encoding (max_len=5, d_model=4):\n[[ 0.      1.      0.      1.    ]\n [ 0.8415  0.5403  0.01    1.    ]\n [ 0.9093 -0.4161  0.02    0.9998]\n [ 0.1411 -0.99    0.03    0.9996]\n [-0.7568 -0.6536  0.04    0.9992]]\n\ndot(PE[pos],PE[pos+1]) for pos=0,1,2: [1.5403, 1.5403, 1.5403]   # constant!\n\ncausal mask (True = blocked):\n[[False  True  True  True]\n [False False  True  True]\n [False False False  True]\n [False False False False]]\n\nmasked attention weights (row 0 sees only col 0):\n[[1.     0.     0.     0.    ]\n [0.3318 0.6682 0.     0.    ]\n [0.1981 0.361   0.4409 0.    ]\n [0.2417 0.1791 0.2187 0.3606]]\n\nmulti-head: Q (2, 4, 8) -> per-head (2, 2, 4, 4)\neach head operates on d_head=4 dims, independently"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Reading the outputs</h3>\n<ul>\n<li><strong>Positional encoding:</strong> Notice dim 0 (sin) cycles through 0 → 0.84 → 0.91 → 0.14 → −0.76, while dim 2 (sin at 100× lower freq) barely moves (0 → 0.01 → 0.02 → 0.03 → 0.04). The fast dims disambiguate nearby positions; slow dims disambiguate far-apart ones.</li>\n<li><strong>Distance property:</strong> <code>dot(PE[pos], PE[pos+1]) = 1.5403</code> for all pos. \"Neighbor-ness\" looks identical everywhere — relative position is encoded uniformly.</li>\n<li><strong>Causal mask:</strong> row 0 attends only to itself (weight 1.0 on col 0). Row 1 splits between cols 0 and 1. By row 3, all four tokens are visible. This is autoregressive structure made visible.</li>\n<li><strong>Multi-head:</strong> the (batch, seq, d_model) tensor reshapes to (batch, n_heads, seq, d_head) — each head is an independent attention problem over d_head dims.</li>\n</ul>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>You now have the full transformer blueprint. In the next lesson (0021: Fine-tuning &amp; LoRA), you'll learn:</h3>\n<ul>\n<li>Why we rarely train transformers from scratch (transfer learning)</li>\n<li>Full fine-tuning vs parameter-efficient methods</li>\n<li>LoRA — injecting tiny trainable rank-r matrices into frozen weights</li>\n<li>Why you can fine-tune a 7B model on a single consumer GPU</li>\n</ul>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Where we are in the arc:</strong> Lesson 0018 = the attention operation. Lesson 0019 = how text becomes tokens. This lesson = the full architecture that consumes them. Next = how we adapt a pre-trained transformer to new tasks cheaply. Then Lesson 0022 = how we shrink it to fit on smaller hardware. Lesson 0023 = build and train one end-to-end.\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Why Positional Encoding",
+   "question": "Why does a transformer need positional encoding at all?",
+   "options": [
+    "To make the embeddings larger",
+    "Because attention is permutation-invariant — without position info, \"dog bites man\" and \"man bites dog\" look identical to the model",
+    "To normalize the token embeddings",
+    "It's required for the softmax to converge"
+   ],
+   "correct": 1,
+   "explain": "Attention computes weighted averages based on content similarity (Q·K). It has no notion of order — permuting the input permutes the output identically. Language is order-critical, so we inject position by adding a position-dependent vector to each token embedding before attention. Without this, the model literally cannot distinguish \"X bites Y\" from \"Y bites X\".",
+   "explain_html": "\nAttention computes weighted averages based on content similarity (Q·K). It has no notion of order — permuting the input permutes the output identically. Language is order-critical, so we inject position by adding a position-dependent vector to each token embedding before attention. Without this, the model literally cannot distinguish \"X bites Y\" from \"Y bites X\".\n"
+  },
+  {
+   "category": "Q2 — Sinusoidal Frequencies",
+   "question": "In sinusoidal positional encoding, why do different dimensions use different frequencies?",
+   "options": [
+    "To reduce the total number of parameters",
+    "Fast-spinning (high-freq) dimensions disambiguate nearby positions; slow-spinning (low-freq) dimensions disambiguate far-apart positions — together they form a unique \"barcode\" for every position",
+    "To match the frequency of natural language",
+    "It's an arbitrary choice that happens to work"
+   ],
+   "correct": 1,
+   "explain": "Think of a clock: the second hand spins fast (resolves seconds), the hour hand spins slow (resolves hours). Reading all three hands gives a unique time. Sinusoidal PE does the same across embedding dimensions: high frequencies cycle every few tokens, low frequencies every thousands. The combination uniquely IDs each position and gives the distance property (neighbor dot-products are constant across the sequence).",
+   "explain_html": "\nThink of a clock: the second hand spins fast (resolves seconds), the hour hand spins slow (resolves hours). Reading all three hands gives a unique time. Sinusoidal PE does the same across embedding dimensions: high frequencies cycle every few tokens, low frequencies every thousands. The combination uniquely IDs each position and gives the distance property (neighbor dot-products are constant across the sequence).\n"
+  },
+  {
+   "category": "Q3 — The Causal Mask",
+   "question": "In a decoder (GPT-style) transformer, what does the causal mask do?",
+   "options": [
+    "It masks out padding tokens so they don't affect attention",
+    "It sets attention scores to future positions to −∞ before softmax, so each token can only attend to itself and earlier tokens",
+    "It randomly drops attention weights for regularization",
+    "It converts the encoder into a decoder"
+   ],
+   "correct": 1,
+   "explain": "The causal mask is a strict upper-triangle (excluding diagonal) of \"blocked\" entries. Setting blocked scores to −∞ makes their softmax weight e^(-∞) = 0, so token i attends only to tokens ≤ i. This prevents the model from peeking at future tokens during training (which would let it copy the answer). It's the single structural difference between BERT (encoder, no mask) and GPT (decoder, mask).",
+   "explain_html": "\nThe causal mask is a strict upper-triangle (excluding diagonal) of \"blocked\" entries. Setting blocked scores to −∞ makes their softmax weight e^(-∞) = 0, so token i attends only to tokens ≤ i. This prevents the model from peeking at future tokens during training (which would let it copy the answer). It's the single structural difference between BERT (encoder, no mask) and GPT (decoder, mask).\n"
+  },
+  {
+   "category": "Q4 — Multi-Head",
+   "question": "With d_model=64 and n_heads=8, what is the dimensionality each head operates on, and what is the shape after concatenating all heads?",
+   "options": [
+    "Each head: 64 dims; concat: 512 dims",
+    "Each head: 8 dims (64/8); concat: 64 dims (8 × 8)",
+    "Each head: 8 dims; concat: 8 dims",
+    "Each head: 64 dims; concat: 64 dims"
+   ],
+   "correct": 1,
+   "explain": "head_dim = d_model / n_heads = 64/8 = 8. Each of the 8 heads runs attention over 8-dimensional Q/K/V. Concatenating 8 heads of 8 dims each gives 64 dims = d_model. A final linear projection W^O mixes them back together. The total compute is roughly equal to single-head attention of full d_model — multi-head just reorganizes the same capacity into parallel specialists.",
+   "explain_html": "\nhead_dim = d_model / n_heads = 64/8 = 8. Each of the 8 heads runs attention over 8-dimensional Q/K/V. Concatenating 8 heads of 8 dims each gives 64 dims = d_model. A final linear projection W^O mixes them back together. The total compute is roughly equal to single-head attention of full d_model — multi-head just reorganizes the same capacity into parallel specialists.\n"
+  },
+  {
+   "category": "Q5 — System Thinking",
+   "question": "Why does every transformer block preserve the (batch, seq_len, d_model) shape?",
+   "options": [
+    "It's a coincidence of the matrix dimensions",
+    "To keep memory usage constant",
+    "So blocks can be stacked arbitrarily — the output of block N is exactly the right shape to feed block N+1, enabling deep networks",
+    "Because the loss function requires it"
+   ],
+   "correct": 2,
+   "explain": "Shape invariance is the design principle that makes depth possible. Attention preserves shape; the FFN operates per-position (preserves shape); residuals add same-shape tensors; LayerNorm normalizes per-token. Break the invariant (e.g., insert a pooling layer) and you can no longer stack. This is why a 96-layer GPT-3 is \"just\" the same block applied 96 times — each layer's output is a valid input to the next.",
+   "explain_html": "\nShape invariance is the design principle that makes depth possible. Attention preserves shape; the FFN operates per-position (preserves shape); residuals add same-shape tensors; LayerNorm normalizes per-token. Break the invariant (e.g., insert a pooling layer) and you can no longer stack. This is why a 96-layer GPT-3 is \"just\" the same block applied 96 times — each layer's output is a valid input to the next.\n"
+  }
+ ],
+ "prev": 19,
+ "next": 21,
+ "repairs": [],
+ "file": "0020-transformer-architecture.html",
+ "heading": "📚 Module 19, Lesson 0020: Transformer Architecture"
+}

@@ -79,13 +79,14 @@ disagreement means the rubric is fixed, not overridden.
 | Check | Pass |
 |---|---|
 | Every output shown equals the output of running that snippet in the sandbox | 100%, byte for byte after trimming trailing whitespace |
-| Every snippet finishes inside the time and memory limits | 100% |
+| Every snippet finishes inside the limits (60 s, 1 GB) | 100% |
 | The sandbox cannot reach the network or write outside its scratch folder | Verified by a test that tries both |
 | A snippet that fails is shown as failing, with its real error, or is removed | No fabricated or missing output |
 
 ### 5. Conversion is lossless
 
-Runs once over the 34 HTML lessons. No model involved.
+Runs when the HTML lessons are converted (`python -m app.curriculum`). No model
+involved. The result is committed as `curriculum/conversion-report.json`.
 
 | Check | Pass |
 |---|---|

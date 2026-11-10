@@ -7,7 +7,9 @@ from . import db, providers
 TEACH_ITEMS = {
     "objectives_covered": "Every objective is taught in the narration.",
     "ordering": "Every concept is introduced before it is used.",
-    "level": "The level matches the stated audience.",
+    "level": "The level fits the learner described in the learner profile and builds on what they already know.",
+    "build_first": "Each idea starts from a concrete problem or example before the formalism.",
+    "derivation": "Derivations skip no algebraic step and every formula is stated in plain English.",
     "board_adds": "The board adds structure, diagrams or equations instead of repeating the script as text.",
     "quiz_answerable": "Every quiz question can be answered from the lesson alone.",
 }

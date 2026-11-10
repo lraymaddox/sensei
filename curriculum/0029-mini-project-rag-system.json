@@ -1,0 +1,181 @@
+{
+ "title": "Mini-Project — Build a RAG System",
+ "module": 28,
+ "number": 29,
+ "track": "Track 4: AI Engineering",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>The capstone of Track 4. Build a working Retrieval-Augmented Generation system from scratch using NumPy.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> RAG is like an open-book exam. Instead of memorizing everything (which is what a language model does), the student (LLM) looks up relevant passages from a textbook (document store) and then writes an answer based on what they found. The retrieval step finds the right pages; the generation step writes the answer.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "pipeline",
+   "title": "The RAG Pipeline",
+   "blocks": [
+    {
+     "type": "flow",
+     "html": "<div class=\"flow-diagram\">\n<span class=\"flow-accent\">Step 1</span> → User asks a question<br>\n<span class=\"flow-accent\">Step 2</span> → Embed the query (convert to a vector)<br>\n<span class=\"flow-accent\">Step 3</span> → Retrieve the top-k most similar documents (cosine similarity)<br>\n<span class=\"flow-accent\">Step 4</span> → Generate an answer using the retrieved context<br>\n<span class=\"flow-accent\">Step 5</span> → Return the answer + source citations<br>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "embeddings",
+   "title": "Simple Bag-of-Words Embeddings",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Production RAG systems use neural embeddings (OpenAI, Sentence-Transformers). We'll use a simpler approach: bag-of-words (BoW) — each document becomes a binary vector where 1 means \"this word appears.\" It's crude but demonstrates the concept.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np\n\ndocuments = [\n    <span class=\"str\">'The transformer architecture was introduced in 2017 by Vaswani et al.'</span>,\n    <span class=\"str\">'Gradient descent finds the minimum of a function by moving in steepest descent.'</span>,\n    <span class=\"str\">'PyTorch is an open source ML framework developed by Meta with autograd.'</span>,\n    <span class=\"str\">'ReLU returns max(0, x). It is the most common activation function.'</span>,\n    <span class=\"str\">'Backpropagation computes gradients of loss with respect to weights using the chain rule.'</span>,\n    <span class=\"str\">'Tokenization splits text into tokens. BPE is the most common subword method.'</span>,\n    <span class=\"str\">'Vector databases store high dimensional vectors and support fast similarity search.'</span>,\n    <span class=\"str\">'Fine tuning adapts a pre trained model. LoRA reduces trainable parameters.'</span>,\n]\n\nvocab = <span class=\"fn\">sorted</span>(<span class=\"fn\">set</span>(<span class=\"str\">' '</span>.join(documents).lower().split()))\n<span class=\"kw\">def</span> <span class=\"fn\">embed</span>(text):\n    words = <span class=\"fn\">set</span>(text.lower().split())\n    <span class=\"kw\">return</span> np.array([<span class=\"num\">1</span> <span class=\"kw\">if</span> w <span class=\"kw\">in</span> words <span class=\"kw\">else</span> <span class=\"num\">0</span> <span class=\"kw\">for</span> w <span class=\"kw\">in</span> vocab])\n\ndoc_embeddings = np.array([embed(d) <span class=\"kw\">for</span> d <span class=\"kw\">in</span> documents])</code></pre>",
+     "source": "import numpy as np\n\ndocuments = [\n    'The transformer architecture was introduced in 2017 by Vaswani et al.',\n    'Gradient descent finds the minimum of a function by moving in steepest descent.',\n    'PyTorch is an open source ML framework developed by Meta with autograd.',\n    'ReLU returns max(0, x). It is the most common activation function.',\n    'Backpropagation computes gradients of loss with respect to weights using the chain rule.',\n    'Tokenization splits text into tokens. BPE is the most common subword method.',\n    'Vector databases store high dimensional vectors and support fast similarity search.',\n    'Fine tuning adapts a pre trained model. LoRA reduces trainable parameters.',\n]\n\nvocab = sorted(set(' '.join(documents).lower().split()))\ndef embed(text):\n    words = set(text.lower().split())\n    return np.array([1 if w in words else 0 for w in vocab])\n\ndoc_embeddings = np.array([embed(d) for d in documents])"
+    }
+   ]
+  },
+  {
+   "id": "retrieval",
+   "title": "Retrieval — Cosine Similarity",
+   "blocks": [
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Plain English</th></tr>\n<tr><td>cos(θ)</td><td>Cosine of the angle between two vectors — measures direction, not magnitude</td></tr>\n<tr><td>A · B</td><td>Dot product of vectors A and B</td></tr>\n<tr><td>|A|, |B|</td><td>The length (magnitude) of each vector</td></tr>\n</table>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Plain-English Formula</h3>\n<p>Cosine similarity measures how \"aligned\" two vectors are. If they point in the same direction, similarity = 1. If perpendicular, 0. If opposite, -1.</p>\n<p><code>similarity = (A · B) / (|A| × |B|)</code></p>\n<p>In plain English: \"Divide the dot product by the product of the lengths to get a normalized score from -1 to 1.\"</p>\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Numerical Example</h3>\n<p>Query: \"What is gradient descent?\" → embedded as a binary vector</p>\n<p>Document about gradient descent → similarity = 0.283 (top match)</p>\n<p>Document about ReLU → similarity = 0.162 (weak match — shares word \"is\")</p>\n<p>Document about tokenization → similarity = 0.000 (no shared words)</p>\n<p><strong>One-line intuition:</strong> Cosine similarity is \"how much vocabulary do these texts share, normalized for length?\"</p>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "generation",
+   "title": "Generation — Extractive Answering",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Production RAG uses an LLM to generate answers. We'll use extractive answering — pick the most relevant sentence from the retrieved documents. It's simpler and demonstrates the concept.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">def</span> <span class=\"fn\">generate</span>(query, retrieved):\n    context = <span class=\"str\">' '</span>.join([r[<span class=\"num\">1</span>] <span class=\"kw\">for</span> r <span class=\"kw\">in</span> retrieved])\n    q_words = <span class=\"fn\">set</span>(query.lower().split())\n    sentences = context.split(<span class=\"str\">'.'</span>)\n    best = <span class=\"fn\">max</span>(sentences, key=<span class=\"kw\">lambda</span> s: <span class=\"fn\">len</span>(q_words &amp; <span class=\"fn\">set</span>(s.lower().split())))\n    <span class=\"kw\">return</span> best.strip()</code></pre>",
+     "source": "def generate(query, retrieved):\n    context = ' '.join([r[1] for r in retrieved])\n    q_words = set(query.lower().split())\n    sentences = context.split('.')\n    best = max(sentences, key=lambda s: len(q_words & set(s.lower().split())))\n    return best.strip()"
+    }
+   ]
+  },
+  {
+   "id": "results",
+   "title": "Real Results",
+   "blocks": [
+    {
+     "type": "code",
+     "html": "<pre><code>queries = [\n    <span class=\"str\">'What is gradient descent?'</span>,\n    <span class=\"str\">'What is ReLU?'</span>,\n    <span class=\"str\">'How does tokenization work?'</span>\n]\n<span class=\"kw\">for</span> q <span class=\"kw\">in</span> queries:\n    retrieved = retrieve(q, k=<span class=\"num\">2</span>)\n    answer = generate(q, retrieved)\n    <span class=\"fn\">print</span>(<span class=\"str\">f'Q: {q}'</span>)\n    <span class=\"fn\">print</span>(<span class=\"str\">f'A: {answer}'</span>)</code></pre>",
+     "source": "queries = [\n    'What is gradient descent?',\n    'What is ReLU?',\n    'How does tokenization work?'\n]\nfor q in queries:\n    retrieved = retrieve(q, k=2)\n    answer = generate(q, retrieved)\n    print(f'Q: {q}')\n    print(f'A: {answer}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Q: What is gradient descent?\nA: Gradient descent is an optimization algorithm that finds the minimum of a function\n\nQ: What is ReLU?\nA: It is the most common activation function in deep learning but suffers from the dying ReLU problem\n\nQ: How does tokenization work?\nA: Tokenization splits text into smaller units called tokens</span></pre>",
+     "source": "Q: What is gradient descent?\nA: Gradient descent is an optimization algorithm that finds the minimum of a function\n\nQ: What is ReLU?\nA: It is the most common activation function in deep learning but suffers from the dying ReLU problem\n\nQ: How does tokenization work?\nA: Tokenization splits text into smaller units called tokens"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The RAG System Works</h3>\n<p>The system correctly retrieves relevant documents and extracts the most relevant sentence as the answer. In production, you'd replace the extractive step with an LLM call that generates a natural-language answer based on the retrieved context.</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Limitations of This Implementation:</strong>\n<ul>\n<li><strong>BoW embeddings</strong>: No semantic understanding — \"GPU\" and \"graphics card\" share no words. Production RAG uses neural embeddings that capture semantic similarity.</li>\n<li><strong>Extractive generation</strong>: Can't synthesize information across documents or rephrase. An LLM can.</li>\n<li><strong>No chunking</strong>: Documents are single units. Production RAG chunks long documents into overlapping passages for better retrieval granularity.</li>\n<li><strong>No reranking</strong>: A reranker (cross-encoder) can improve retrieval accuracy by 10-20% over pure vector similarity.</li>\n</ul>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — RAG Pipeline",
+   "question": "What is the correct order of steps in a RAG system?",
+   "options": [
+    "Generate answer → retrieve documents → embed query",
+    "Embed query → retrieve relevant documents → generate answer from context",
+    "Retrieve documents → embed query → generate answer",
+    "Embed documents → generate answer → retrieve query"
+   ],
+   "correct": 1,
+   "explain": "The query is embedded into a vector, that vector is compared against all document vectors to find the most similar (retrieve), and then the retrieved documents are passed as context to a generator (LLM) that produces the answer. The retrieval step is what makes it \"RAG\" — the generator doesn't need to have the answer in its parameters.",
+   "explain_html": "The query is embedded into a vector, that vector is compared against all document vectors to find the most similar (retrieve), and then the retrieved documents are passed as context to a generator (LLM) that produces the answer. The retrieval step is what makes it \"RAG\" — the generator doesn't need to have the answer in its parameters.\n"
+  },
+  {
+   "category": "Q2 — Cosine Similarity",
+   "question": "Why use cosine similarity instead of dot product for retrieval?",
+   "options": [
+    "Dot product doesn't work for text",
+    "Dot product is biased toward longer documents. Cosine similarity normalizes for length, comparing direction only",
+    "Cosine similarity is faster to compute",
+    "Dot product can produce negative values"
+   ],
+   "correct": 1,
+   "explain": "A long document with many words has a larger dot product with any query (more matching words, higher magnitude vector). Cosine similarity divides by magnitudes, so it measures \"how similar is the direction\" regardless of document length. This ensures short relevant documents aren't outranked by long irrelevant ones.",
+   "explain_html": "A long document with many words has a larger dot product with any query (more matching words, higher magnitude vector). Cosine similarity divides by magnitudes, so it measures \"how similar is the direction\" regardless of document length. This ensures short relevant documents aren't outranked by long irrelevant ones.\n"
+  },
+  {
+   "category": "Q3 — BoW Limitation",
+   "question": "A user asks about \"GPUs\" but the documents only mention \"graphics cards.\" What happens with BoW embeddings?",
+   "options": [
+    "BoW handles this correctly — it knows GPU = graphics card",
+    "Retrieval fails — BoW only matches exact words. Semantic embeddings would catch this",
+    "The system crashes",
+    "Retrieval works but with lower confidence"
+   ],
+   "correct": 1,
+   "explain": "BoW creates binary vectors based on exact word matches. \"GPU\" and \"graphics\" are different words → no match. Neural embeddings (from BERT, OpenAI, etc.) map semantically similar words to nearby vectors in a learned space, so \"GPU\" and \"graphics card\" would have high similarity. This is the #1 reason production RAG uses neural embeddings instead of BoW.",
+   "explain_html": "BoW creates binary vectors based on exact word matches. \"GPU\" and \"graphics\" are different words → no match. Neural embeddings (from BERT, OpenAI, etc.) map semantically similar words to nearby vectors in a learned space, so \"GPU\" and \"graphics card\" would have high similarity. This is the #1 reason production RAG uses neural embeddings instead of BoW.\n"
+  },
+  {
+   "category": "Q4 — RAG vs Fine-tuning",
+   "question": "When would you choose RAG over fine-tuning a model on your documents?",
+   "options": [
+    "When you want the model to memorize the documents",
+    "When documents change frequently, when you need citations, or when you can't fine-tune",
+    "When you want maximum accuracy on a fixed dataset",
+    "Fine-tuning is always better than RAG"
+   ],
+   "correct": 1,
+   "explain": "RAG is better when: (1) the knowledge base changes frequently (no retraining needed — just update the vector DB), (2) you need source citations (RAG returns which documents it used), (3) the model can't be fine-tuned (closed-source like GPT-4), (4) you want to control what the model can access (permissions). Fine-tuning is better for style/tone adaptation and when knowledge is stable.",
+   "explain_html": "RAG is better when: (1) the knowledge base changes frequently (no retraining needed — just update the vector DB), (2) you need source citations (RAG returns which documents it used), (3) the model can't be fine-tuned (closed-source like GPT-4), (4) you want to control what the model can access (permissions). Fine-tuning is better for style/tone adaptation and when knowledge is stable.\n"
+  },
+  {
+   "category": "Q5 — System Design",
+   "question": "Your RAG system retrieves irrelevant documents 30% of the time. What's the most impactful first fix?",
+   "options": [
+    "Switch from cosine similarity to dot product",
+    "Replace BoW embeddings with neural embeddings (Sentence-Transformers, OpenAI) — the #1 bottleneck is embedding quality",
+    "Increase the number of retrieved documents (k)",
+    "Use a larger LLM for generation"
+   ],
+   "correct": 1,
+   "explain": "Retrieval quality depends almost entirely on embedding quality. BoW misses semantic similarity (synonyms, paraphrases). Neural embeddings (even small ones like all-MiniLM-L6-v2) dramatically improve retrieval. Increasing k helps marginally but doesn't fix the fundamental issue of bad similarity scores. A reranker helps as a second stage, but only after embeddings are decent.",
+   "explain_html": "Retrieval quality depends almost entirely on embedding quality. BoW misses semantic similarity (synonyms, paraphrases). Neural embeddings (even small ones like all-MiniLM-L6-v2) dramatically improve retrieval. Increasing k helps marginally but doesn't fix the fundamental issue of bad similarity scores. A reranker helps as a second stage, but only after embeddings are decent.\n"
+  }
+ ],
+ "prev": 28,
+ "next": 30,
+ "repairs": [],
+ "file": "0029-mini-project-rag-system.html",
+ "heading": "📚 Module 28, Lesson 0029: Mini-Project — Build a RAG System"
+}

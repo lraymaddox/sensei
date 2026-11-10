@@ -75,3 +75,37 @@ th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05
 .comp>div:first-child{flex:2 1 220px}
 .comp label{flex:1 1 180px}
 .pane>*{flex:none}.line{min-height:0;height:auto}
+/* reading view: the original Sensei look, scoped */
+.reading{--bg:#0a1628;--surface:#111d2e;--surface2:#162438;--border:rgba(100,160,220,.15);--rtext:#d0dff0;--dim:#7a96b0;--acc:#5bb8ff;--acc2:#3dd68c;--warnc:#ffb347;--danger:#ff6b6b;--code:#0d1926;
+ background:var(--bg);color:var(--rtext);font-family:'SF Mono','Cascadia Code','Fira Code','JetBrains Mono',ui-monospace,monospace;line-height:1.6;max-width:940px;margin:0 auto;padding:24px;border-radius:12px}
+.reading h1,.reading h2,.reading h3,.reading h4,.reading h5{color:var(--acc);font-family:inherit;margin:2rem 0 1rem;font-weight:600}
+.reading h1{font-size:1.5rem;border-bottom:2px solid var(--border);padding-bottom:.5rem;margin-top:.5rem}
+.reading h2{font-size:1.25rem;border-bottom:1px solid var(--border);padding-bottom:.3rem}
+.reading p{margin:1rem 0}.reading a{color:var(--acc)}
+.reading code{background:var(--code);padding:.15rem .4rem;border-radius:3px;font-size:.9em}
+.reading pre{background:var(--code);border:1px solid var(--border);border-radius:6px;padding:1rem;overflow-x:auto;margin:1.5rem 0;font-size:.85rem;line-height:1.5;white-space:pre}
+.reading pre code{background:none;padding:0}
+.reading pre.out{border-left:4px solid var(--acc2)}.reading pre.err{border-left:4px solid var(--danger)}
+.reading .kw{color:#c792ea}.reading .fn{color:#82aaff}.reading .str{color:#c3e88d}.reading .cm{color:#8fa3b0;font-style:italic}.reading .tp{color:#ffcb6b}.reading .num{color:#f78c6c}
+.reading .concept-card,.reading .quiz-card,.reading .flow-diagram{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:1.25rem;margin:1.5rem 0}
+.reading .concept-card{border-left:4px solid var(--acc)}
+.reading .mental-model{background:rgba(91,184,255,.06);border-left:4px solid var(--acc);border-radius:4px;padding:1rem 1.25rem;margin:1.5rem 0}
+.reading .warning-box{background:rgba(255,179,71,.08);border-left:4px solid var(--warnc);border-radius:4px;padding:1rem 1.25rem;margin:1.5rem 0}
+.reading .concept-card h3,.reading .quiz-card h4{margin-top:0}
+.reading table{width:100%;border-collapse:collapse;margin:1.5rem 0;background:var(--surface);font-size:.9rem}
+.reading th,.reading td{border:1px solid var(--border);padding:.6rem .8rem;text-align:left;vertical-align:top}
+.reading th{background:var(--surface2);color:var(--acc);text-transform:none;letter-spacing:0;font-size:inherit}
+.reading .symbol-table td:first-child{color:var(--acc2);text-align:center;font-size:1.15em}
+.reading .flow-accent{color:var(--acc2);font-weight:bold}
+.reading ol,.reading ul{margin:1rem 0 1rem 1.5rem}
+.reading .label{font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin:1rem 0 .25rem}
+.reading button{background:var(--surface2);color:var(--rtext);border:1px solid var(--border);font-family:inherit}
+.reading button.qopt{display:block;width:100%;text-align:left;padding:.75rem 1rem;margin:.5rem 0;font-weight:400;height:auto}
+.reading button.qopt.correct{border-color:var(--acc2);background:rgba(61,214,140,.08)}
+.reading button.qopt.incorrect{border-color:var(--danger);background:rgba(255,107,107,.08)}
+.reading .explain{margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border)}
+.reading .rnav{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin:1.5rem 0;padding:1rem 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.reading .scorebar{background:rgba(91,184,255,.06);padding:.5rem 1rem;border-radius:4px}
+.reading .tablewrap{overflow-x:auto}
+.track{margin-top:6px}
+.row select{width:auto}

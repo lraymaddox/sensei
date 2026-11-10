@@ -1,0 +1,385 @@
+{
+ "title": "nn.Module, Layers & Parameters",
+ "module": 11,
+ "number": 12,
+ "track": "Track 2: PyTorch",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>Last lesson you got tensors and autograd. That's enough to build a network — but you'd be re-implementing the same plumbing forever. <code>nn.Module</code> is PyTorch's contract for \"a thing with learnable parameters and a forward pass.\" Almost every model you ever write will subclass it.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> An <code>nn.Module</code> is a <strong>container with a contract</strong>. The container part holds parameters and sub-modules (recursively — a module can contain modules). The contract is one method: <code>forward(x)</code>, which says \"given input x, produce output y.\" Everything else — saving, loading, moving to GPU, counting parameters, iterating gradients — PyTorch gives you for free, because every model speaks this same contract.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "from-scratch",
+   "title": "What You Did in Track 1",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>In Track 1 you built a neuron as a plain Python class:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">class</span> <span class=\"tp\">Neuron</span>:\n    <span class=\"kw\">def</span> <span class=\"fn\">__init__</span>(self, weights, bias):\n        self.weights = weights\n        self.bias = bias\n    <span class=\"kw\">def</span> <span class=\"fn\">forward</span>(self, inputs):\n        total = <span class=\"fn\">dot</span>(self.weights, inputs) + self.bias\n        <span class=\"kw\">return</span> <span class=\"fn\">relu</span>(total)</code></pre>",
+     "source": "class Neuron:\n    def __init__(self, weights, bias):\n        self.weights = weights\n        self.bias = bias\n    def forward(self, inputs):\n        total = dot(self.weights, inputs) + self.bias\n        return relu(total)"
+    },
+    {
+     "type": "text",
+     "html": "<p>It worked. But to train a 50-layer network this way, you'd hand-write: a list of every weight, a function to zero all their gradients, a serializer to save them, a deserializer to load them, a way to move them all to GPU… <code>nn.Module</code> automates every one of those.</p>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Trade</h3>\n<p>You agree to (a) subclass <code>nn.Module</code>, (b) call <code>super().__init__()</code>, (c) register your parameters as <code>nn.Linear</code> / <code>nn.Parameter</code>, and (d) define <code>forward()</code>. In exchange, PyTorch gives you <code>.parameters()</code>, <code>.state_dict()</code>, <code>.to(device)</code>, <code>.eval()</code>/<code>.train()</code>, nested submodules, and integration with every optimizer and loss function in the library.</p>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "module",
+   "title": "The nn.Module Contract",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Here's the same neuron, PyTorch-style. It looks almost identical, but it's wired into the whole framework:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> torch\n<span class=\"kw\">import</span> torch.nn <span class=\"kw\">as</span> nn\n\n<span class=\"kw\">class</span> <span class=\"tp\">Neuron</span>(nn.Module):\n    <span class=\"kw\">def</span> <span class=\"fn\">__init__</span>(self, in_features):\n        <span class=\"fn\">super</span>().<span class=\"fn\">__init__</span>()            <span class=\"cm\"># REQUIRED — sets up the registry</span>\n        self.linear = nn.<span class=\"fn\">Linear</span>(in_features, <span class=\"num\">1</span>)   <span class=\"cm\"># learnable w + b</span>\n        self.act    = nn.<span class=\"fn\">ReLU</span>()\n\n    <span class=\"kw\">def</span> <span class=\"fn\">forward</span>(self, x):\n        <span class=\"kw\">return</span> self.<span class=\"fn\">act</span>(self.<span class=\"fn\">linear</span>(x))\n\n<span class=\"kw\">n</span> = <span class=\"tp\">Neuron</span>(in_features=<span class=\"num\">3</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"Neuron: {n}\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"#parameters = {sum(p.numel() for p in n.parameters())}\"</span>)</code></pre>",
+     "source": "import torch\nimport torch.nn as nn\n\nclass Neuron(nn.Module):\n    def __init__(self, in_features):\n        super().__init__()            # REQUIRED — sets up the registry\n        self.linear = nn.Linear(in_features, 1)   # learnable w + b\n        self.act    = nn.ReLU()\n\n    def forward(self, x):\n        return self.act(self.linear(x))\n\nn = Neuron(in_features=3)\nprint(f\"Neuron: {n}\")\nprint(f\"#parameters = {sum(p.numel() for p in n.parameters())}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Neuron: Neuron(\n  (linear): Linear(in_features=3, out_features=1, bias=True)\n  (act): ReLU()\n)\n#parameters = 4  (3 weights + 1 bias)</span></pre>",
+     "source": "Neuron: Neuron(\n  (linear): Linear(in_features=3, out_features=1, bias=True)\n  (act): ReLU()\n)\n#parameters = 4  (3 weights + 1 bias)"
+    },
+    {
+     "type": "text",
+     "html": "<p>Notice: <strong>we never created <code>w</code> or <code>b</code> directly.</strong> <code>nn.Linear(3, 1)</code> did it for us. PyTorch knows those are parameters because they live in a module registered as an attribute. The framework found them automatically when we called <code>.parameters()</code>.</p>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>🚨 The two rules that break everything if you forget them:</strong>\n<ol>\n<li><strong>Always call <code>super().__init__()</code></strong> first. Without it, the parameter registry is never set up and <code>.parameters()</code> returns nothing. Your model trains, learns nothing, and you waste an hour.</li>\n<li><strong>Never call <code>forward()</code> directly.</strong> Write <code>model(x)</code>, not <code>model.forward(x)</code>. The <code>__call__</code> syntax runs hooks, sets training-mode flags, and triggers autograd setup. Calling <code>.forward()</code> bypasses all of it — silent bugs.</li>\n</ol>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "linear",
+   "title": "nn.Linear — The Learnable Layer",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p><code>nn.Linear(in_features, out_features)</code> is the most-used module in all of deep learning. It encapsulates <code>y = x·Wᵀ + b</code>:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">lin</span> = nn.<span class=\"fn\">Linear</span>(in_features=<span class=\"num\">3</span>, out_features=<span class=\"num\">1</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"lin.weight.shape = {tuple(lin.weight.shape)}\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"lin.bias.shape   = {tuple(lin.bias.shape)}\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"lin.weight.requires_grad = {lin.weight.requires_grad}\"</span>)</code></pre>",
+     "source": "lin = nn.Linear(in_features=3, out_features=1)\nprint(f\"lin.weight.shape = {tuple(lin.weight.shape)}\")\nprint(f\"lin.bias.shape   = {tuple(lin.bias.shape)}\")\nprint(f\"lin.weight.requires_grad = {lin.weight.requires_grad}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">lin.weight.shape = (1, 3)  (out_features, in_features)\nlin.bias.shape   = (1,)\nlin.weight.requires_grad = True</span></pre>",
+     "source": "lin.weight.shape = (1, 3)  (out_features, in_features)\nlin.bias.shape   = (1,)\nlin.weight.requires_grad = True"
+    },
+    {
+     "type": "text",
+     "html": "<h3>The Linear Layer — Math Protocol</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>1. Symbol table:</strong></p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Shape</th><th>Meaning</th></tr>\n<tr><td><code>x</code></td><td><code>(batch, in)</code></td><td>input batch</td></tr>\n<tr><td><code>W</code></td><td><code>(out, in)</code></td><td>weight matrix (note: transposed from intuition)</td></tr>\n<tr><td><code>b</code></td><td><code>(out,)</code></td><td>bias vector, one per output</td></tr>\n<tr><td><code>y</code></td><td><code>(batch, out)</code></td><td>output batch</td></tr>\n<tr><td><code>ᵀ</code></td><td>—</td><td>transpose</td></tr>\n</table>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>2. Plain-English formula:</strong> Each output is a weighted sum of all inputs, plus a bias.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>3. Step-by-step derivation</strong> (for one output unit <code>j</code>, one sample):</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">yⱼ = Σᵢ Wⱼᵢ · xᵢ + bⱼ\n   = Wⱼ₁·x₁ + Wⱼ₂·x₂ + ... + Wⱼₙ·xₙ + bⱼ     (expand the sum)\n   = (W · xᵀ)ⱼ + bⱼ                             (matrix form)\nIn PyTorch:  y = x · Wᵀ + b                       (W stored as (out,in))</span></pre>",
+     "source": "yⱼ = Σᵢ Wⱼᵢ · xᵢ + bⱼ\n   = Wⱼ₁·x₁ + Wⱼ₂·x₂ + ... + Wⱼₙ·xₙ + bⱼ     (expand the sum)\n   = (W · xᵀ)ⱼ + bⱼ                             (matrix form)\nIn PyTorch:  y = x · Wᵀ + b                       (W stored as (out,in))"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>4. Numerical example</strong> — <code>Linear(3, 1)</code>, batch of 2 samples:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\"># input  shape (2, 3)\nbatch = [[1.0, 2.0, 3.0],\n         [4.0, 5.0, 6.0]]\n# W shape (1, 3), b shape (1,)\n# output shape (2, 1):  one prediction per input sample</span></pre>",
+     "source": "# input  shape (2, 3)\nbatch = [[1.0, 2.0, 3.0],\n         [4.0, 5.0, 6.0]]\n# W shape (1, 3), b shape (1,)\n# output shape (2, 1):  one prediction per input sample"
+    },
+    {
+     "type": "text",
+     "html": "<p>Run it through the Neuron module:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">batch</span> = torch.<span class=\"fn\">tensor</span>([[<span class=\"num\">1.0</span>, <span class=\"num\">2.0</span>, <span class=\"num\">3.0</span>],\n                     [<span class=\"num\">4.0</span>, <span class=\"num\">5.0</span>, <span class=\"num\">6.0</span>]])\n<span class=\"kw\">out</span> = n(batch)                    <span class=\"cm\"># NOTE: n(batch), NOT n.forward(batch)</span>\n<span class=\"fn\">print</span>(<span class=\"str\">f\"input shape  = {tuple(batch.shape)}\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"output shape = {tuple(out.shape)}\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"output       =\\n{out}\"</span>)</code></pre>",
+     "source": "batch = torch.tensor([[1.0, 2.0, 3.0],\n                     [4.0, 5.0, 6.0]])\nout = n(batch)                    # NOTE: n(batch), NOT n.forward(batch)\nprint(f\"input shape  = {tuple(batch.shape)}\")\nprint(f\"output shape = {tuple(out.shape)}\")\nprint(f\"output       =\\n{out}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">input shape  = (2, 3)\noutput shape = (2, 1)\noutput       =\ntensor([[1.7384],\n        [4.2066]], grad_fn=&lt;ReluBackward0&gt;)</span></pre>",
+     "source": "input shape  = (2, 3)\noutput shape = (2, 1)\noutput       =\ntensor([[1.7384],\n        [4.2066]], grad_fn=<ReluBackward0>)"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>5. One-line intuition:</strong> <code>nn.Linear</code> is a <em>voting panel</em> — each input is a voter, each row of <code>W</code> is how much that voter counts toward one output, and <code>b</code> is the threshold.</p>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Edge case — the transposed weight.</strong> <code>nn.Linear(3, 1).weight</code> has shape <code>(1, 3)</code> = <code>(out, in)</code>, NOT <code>(in, out)</code>. This is the opposite of what most textbooks draw. PyTorch does it so that <code>y = x @ Wᵀ + b</code> works directly with input shape <code>(batch, in)</code>. If you ever inspect a raw weight and the shape looks backwards, this is why.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "params",
+   "title": "The parameters() Iterator",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>This is the bridge between your model and the optimizer. <code>.parameters()</code> yields every learnable tensor in the module (and all submodules, recursively):</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"fn\">print</span>(<span class=\"str\">\"Parameters of Neuron:\"</span>)\n<span class=\"kw\">for</span> name, p <span class=\"kw\">in</span> n.<span class=\"fn\">named_parameters</span>():\n    <span class=\"fn\">print</span>(<span class=\"str\">f\"  {name:18s} shape={tuple(p.shape)}  requires_grad={p.requires_grad}\"</span>)</code></pre>",
+     "source": "print(\"Parameters of Neuron:\")\nfor name, p in n.named_parameters():\n    print(f\"  {name:18s} shape={tuple(p.shape)}  requires_grad={p.requires_grad}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Parameters of Neuron:\n  linear.weight      shape=(1, 3)  requires_grad=True\n  linear.bias        shape=(1,)    requires_grad=True</span></pre>",
+     "source": "Parameters of Neuron:\n  linear.weight      shape=(1, 3)  requires_grad=True\n  linear.bias        shape=(1,)    requires_grad=True"
+    },
+    {
+     "type": "text",
+     "html": "<p>Notice the <strong>dotted names</strong>: <code>linear.weight</code> means \"the <code>weight</code> attribute of the submodule named <code>linear</code>.\" This namespacing is what lets PyTorch save and load nested architectures unambiguously.</p>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> <code>parameters()</code> is the <strong>model's inventory list</strong>. The optimizer doesn't know or care what your network looks like — it just asks \"give me every tensor with a gradient\" and updates each one. This is why the same <code>torch.optim.SGD</code> works for a 4-parameter neuron and a 4-billion-parameter LLM: the interface is identical.\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Counting Parameters</h3>\n<p>The idiom for \"how big is this model?\" is:</p>\n<pre><code><span class=\"kw\">n_params</span> = <span class=\"fn\">sum</span>(p.<span class=\"fn\">numel</span>() <span class=\"kw\">for</span> p <span class=\"kw\">in</span> model.<span class=\"fn\">parameters</span>())</code></pre>\n<p><code>numel</code> = \"number of elements.\" For <code>Linear(3,1)</code>: <code>weight</code> has 3 + <code>bias</code> has 1 = 4. We confirmed <code>#parameters = 4</code> in the real run.</p>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "sequential",
+   "title": "Stacking Layers with nn.Sequential",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>When your forward pass is just \"pipe through these layers in order,\" <code>nn.Sequential</code> removes the boilerplate:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">mlp</span> = nn.<span class=\"fn\">Sequential</span>(\n    nn.<span class=\"fn\">Linear</span>(<span class=\"num\">4</span>, <span class=\"num\">8</span>),     <span class=\"cm\"># 4 inputs -&gt; 8 hidden</span>\n    nn.<span class=\"fn\">ReLU</span>(),\n    nn.<span class=\"fn\">Linear</span>(<span class=\"num\">8</span>, <span class=\"num\">3</span>),      <span class=\"cm\"># 8 hidden -&gt; 3 outputs</span>\n)\n<span class=\"kw\">x</span> = torch.<span class=\"fn\">randn</span>(<span class=\"num\">5</span>, <span class=\"num\">4</span>)        <span class=\"cm\"># 5 samples, 4 features</span>\n<span class=\"kw\">y</span> = mlp(x)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"Sequential input  {tuple(x.shape)} -&gt; output {tuple(y.shape)}\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"#parameters = {sum(p.numel() for p in mlp.parameters())}\"</span>)</code></pre>",
+     "source": "mlp = nn.Sequential(\n    nn.Linear(4, 8),     # 4 inputs -> 8 hidden\n    nn.ReLU(),\n    nn.Linear(8, 3),      # 8 hidden -> 3 outputs\n)\nx = torch.randn(5, 4)        # 5 samples, 4 features\ny = mlp(x)\nprint(f\"Sequential input  {tuple(x.shape)} -> output {tuple(y.shape)}\")\nprint(f\"#parameters = {sum(p.numel() for p in mlp.parameters())}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Sequential input  (5, 4) -&gt; output (5, 3)\n#parameters = 67  (4*8+8 + 8*3+3 = 32+8+24+3 = 67)</span></pre>",
+     "source": "Sequential input  (5, 4) -> output (5, 3)\n#parameters = 67  (4*8+8 + 8*3+3 = 32+8+24+3 = 67)"
+    },
+    {
+     "type": "text",
+     "html": "<p>Let's verify the parameter count by hand:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Layer 1: Linear(4, 8)\n  weights: 4 × 8 = 32\n  biases:    8\n  subtotal: 40\nLayer 2: Linear(8, 3)\n  weights: 8 × 3 = 24\n  biases:    3\n  subtotal: 27\nTotal: 40 + 27 = 67 ✓</span></pre>",
+     "source": "Layer 1: Linear(4, 8)\n  weights: 4 × 8 = 32\n  biases:    8\n  subtotal: 40\nLayer 2: Linear(8, 3)\n  weights: 8 × 3 = 24\n  biases:    3\n  subtotal: 27\nTotal: 40 + 27 = 67 ✓"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Edge case — when NOT to use Sequential.</strong> If your model has skip connections (resnets), multiple inputs, branches that merge, or any state that changes between calls, <code>Sequential</code> can't express it. Fall back to a custom <code>nn.Module</code> with an explicit <code>forward()</code>. Most real architectures are custom modules; <code>Sequential</code> is for prototyping and simple stacks.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "state-dict",
+   "title": "state_dict — How Models Are Saved",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p><code>state_dict()</code> returns an <strong>ordered dict of every parameter and buffer</strong>, keyed by its dotted name. This is exactly what gets written to disk when you call <code>torch.save(model.state_dict(), \"model.pt\")</code>:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"fn\">print</span>(<span class=\"str\">\"state_dict keys:\"</span>)\n<span class=\"kw\">for</span> k, v <span class=\"kw\">in</span> n.<span class=\"fn\">state_dict</span>().<span class=\"fn\">items</span>():\n    <span class=\"fn\">print</span>(<span class=\"str\">f\"  {k:25s} shape={tuple(v.shape)}\"</span>)</code></pre>",
+     "source": "print(\"state_dict keys:\")\nfor k, v in n.state_dict().items():\n    print(f\"  {k:25s} shape={tuple(v.shape)}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">state_dict keys:\n  linear.weight             shape=(1, 3)\n  linear.bias               shape=(1,)</span></pre>",
+     "source": "state_dict keys:\n  linear.weight             shape=(1, 3)\n  linear.bias               shape=(1,)"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> A <code>state_dict</code> is a <strong>flat snapshot</strong> of the model's learned state — just names and numbers, no code. Saving the <code>state_dict</code> (not the model object) is the canonical pattern because it's portable: load it into any model with the same architecture, even on a different machine or device.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "buffers",
+   "title": "Buffers — State That's Learned but Not Optimized",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Some tensors should be saved with the model and move to GPU when you call <code>.to('cuda')</code>, but they're <em>not</em> parameters — they're updated by the model itself, not by an optimizer. Examples: BatchNorm running statistics, positional encodings. These are <strong>buffers</strong>, registered with <code>register_buffer</code>:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">class</span> <span class=\"tp\">LayerNormish</span>(nn.Module):\n    <span class=\"kw\">def</span> <span class=\"fn\">__init__</span>(self, dim):\n        <span class=\"fn\">super</span>().<span class=\"fn\">__init__</span>()\n        self.gamma = nn.<span class=\"fn\">Parameter</span>(torch.<span class=\"fn\">ones</span>(dim))\n        self.<span class=\"fn\">register_buffer</span>(<span class=\"str\">\"running_mean\"</span>, torch.<span class=\"fn\">zeros</span>(dim))\n    <span class=\"kw\">def</span> <span class=\"fn\">forward</span>(self, x):\n        <span class=\"kw\">return</span> self.gamma * (x - self.running_mean)\n\n<span class=\"kw\">m</span> = <span class=\"tp\">LayerNormish</span>(dim=<span class=\"num\">3</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">\"Named buffers:\"</span>)\n<span class=\"kw\">for</span> name, b <span class=\"kw\">in</span> m.<span class=\"fn\">named_buffers</span>():\n    <span class=\"fn\">print</span>(<span class=\"str\">f\"  {name} = {b.tolist()}\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"In state_dict? {'running_mean' in m.state_dict()}\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"In parameters()? {any('running_mean' in n for n, _ in m.named_parameters())}\"</span>)</code></pre>",
+     "source": "class LayerNormish(nn.Module):\n    def __init__(self, dim):\n        super().__init__()\n        self.gamma = nn.Parameter(torch.ones(dim))\n        self.register_buffer(\"running_mean\", torch.zeros(dim))\n    def forward(self, x):\n        return self.gamma * (x - self.running_mean)\n\nm = LayerNormish(dim=3)\nprint(\"Named buffers:\")\nfor name, b in m.named_buffers():\n    print(f\"  {name} = {b.tolist()}\")\nprint(f\"In state_dict? {'running_mean' in m.state_dict()}\")\nprint(f\"In parameters()? {any('running_mean' in n for n, _ in m.named_parameters())}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Named buffers:\n  running_mean = [0.0, 0.0, 0.0]  (NOT in parameters(), but IS in state_dict)\nIn state_dict? True\nIn parameters()? False</span></pre>",
+     "source": "Named buffers:\n  running_mean = [0.0, 0.0, 0.0]  (NOT in parameters(), but IS in state_dict)\nIn state_dict? True\nIn parameters()? False"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Feature</th><th><code>nn.Parameter</code></th><th><code>register_buffer</code></th><th>plain attribute</th></tr>\n<tr><td>In <code>parameters()</code>?</td><td>✅</td><td>❌</td><td>❌</td></tr>\n<tr><td>In <code>state_dict()</code>?</td><td>✅</td><td>✅</td><td>❌</td></tr>\n<tr><td>Moved by <code>.to(device)</code>?</td><td>✅</td><td>✅</td><td>❌</td></tr>\n<tr><td>Updated by optimizer?</td><td>✅</td><td>❌ (you update it manually)</td><td>❌</td></tr>\n</table>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Modules Nest Recursively</h3>\n<p>A module's children are themselves modules. <code>.parameters()</code> and <code>.state_dict()</code> recurse through the whole tree automatically:</p>\n<pre><code><span class=\"kw\">class</span> <span class=\"tp\">TwoLayer</span>(nn.Module):\n    <span class=\"kw\">def</span> <span class=\"fn\">__init__</span>(self):\n        <span class=\"fn\">super</span>().<span class=\"fn\">__init__</span>()\n        self.layer1 = <span class=\"tp\">Neuron</span>(<span class=\"num\">3</span>)\n        self.layer2 = <span class=\"tp\">Neuron</span>(<span class=\"num\">1</span>)\n    ...\n\n<span class=\"kw\">net</span> = <span class=\"tp\">TwoLayer</span>()\n<span class=\"kw\">for</span> name, child <span class=\"kw\">in</span> net.<span class=\"fn\">named_children</span>():\n    <span class=\"fn\">print</span>(<span class=\"str\">f\"  {name}: {child.__class__.__name__}\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"Total params = {sum(p.numel() for p in net.parameters())}\"</span>)</code></pre>\n<p><strong>Real output:</strong></p>\n<pre><span class=\"cm\">Top-level children:\n  layer1: Neuron\n  layer2: Neuron\nTotal params in nested net = 6</span></pre>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> A deep network is a <strong>tree of modules</strong>. The root model holds submodules; each submodule holds its own parameters and maybe more submodules. <code>.parameters()</code> flattens the whole tree into one list. This is why a 100-layer transformer and a 1-layer neuron use the exact same training code — the recursion handles the structure.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>You can now define a model. Next lesson (Module 12: Datasets &amp; DataLoaders):</h3>\n<ul>\n<li>How to feed data into a model in batches</li>\n<li><code>Dataset</code> — the contract for \"give me sample i\"</li>\n<li><code>DataLoader</code> — batching, shuffling, parallel loading</li>\n<li>The standard training-loop data shape: <code>for X, y in loader:</code></li>\n</ul>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Recap in one sentence:</strong> Subclass <code>nn.Module</code>, register <code>nn.Linear</code> layers as attributes, define <code>forward</code>, and the framework gives you <code>.parameters()</code>, <code>.state_dict()</code>, and recursive composition for free.\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — The Contract",
+   "question": "What is the one method every nn.Module subclass MUST define?",
+   "options": [
+    "__call__",
+    "forward",
+    "parameters",
+    "backward"
+   ],
+   "correct": 1,
+   "explain": "forward(x) is the contract — it says how input becomes output. __call__ is provided by the parent and actually invokes forward plus hooks/training-mode setup. That's why you write model(x) and never model.forward(x).",
+   "explain_html": "\n<code>forward(x)</code> is the contract — it says how input becomes output. <code>__call__</code> is provided by the parent and actually invokes <code>forward</code> plus hooks/training-mode setup. That's why you write <code>model(x)</code> and never <code>model.forward(x)</code>.\n"
+  },
+  {
+   "category": "Q2 — Linear Weight Shape",
+   "question": "nn.Linear(in_features=4, out_features=8).weight has which shape?",
+   "options": [
+    "(4, 8) — in by out",
+    "(8, 4) — out by in (transposed)",
+    "(8, 8) — square",
+    "(1, 4) — a single row"
+   ],
+   "correct": 1,
+   "explain": "PyTorch stores weight as (out_features, in_features) so that y = x @ Wᵀ + b works directly on a batch of shape (batch, in). This trips up everyone the first time. If you load a textbook weight drawn as (in, out), transpose it.",
+   "explain_html": "\nPyTorch stores <code>weight</code> as <code>(out_features, in_features)</code> so that <code>y = x @ Wᵀ + b</code> works directly on a batch of shape <code>(batch, in)</code>. This trips up everyone the first time. If you load a textbook weight drawn as <code>(in, out)</code>, transpose it.\n"
+  },
+  {
+   "category": "Q3 — Calling Convention",
+   "question": "Why write model(x) instead of model.forward(x)?",
+   "options": [
+    "They are identical — there's no difference",
+    "model.forward(x) is faster",
+    "model(x) runs pre/post-hooks and training-mode setup that .forward() skips",
+    ".forward() only works during inference"
+   ],
+   "correct": 2,
+   "explain": "__call__ invokes forward but also runs registered hooks, sets up autograd, and respects .train()/.eval() mode. Calling .forward() directly bypasses all of this. It's the #1 source of \"my model behaves differently in eval\" bugs.",
+   "explain_html": "\n<code>__call__</code> invokes <code>forward</code> but also runs registered hooks, sets up autograd, and respects <code>.train()</code>/<code>.eval()</code> mode. Calling <code>.forward()</code> directly bypasses all of this. It's the #1 source of \"my model behaves differently in eval\" bugs.\n"
+  },
+  {
+   "category": "Q4 — Parameter Count",
+   "question": "How many learnable parameters does nn.Sequential(nn.Linear(4, 8), nn.ReLU(), nn.Linear(8, 3)) have?",
+   "options": [
+    "43",
+    "67",
+    "59",
+    "75"
+   ],
+   "correct": 1,
+   "explain": "ReLU has zero parameters. Linear(4,8): 4×8 weights + 8 biases = 40. Linear(8,3): 8×3 + 3 = 27. Total 40+27 = 67. We verified this in the real run. Always count ReLU/activations as zero-param (they're stateless functions).",
+   "explain_html": "\nReLU has zero parameters. Linear(4,8): 4×8 weights + 8 biases = 40. Linear(8,3): 8×3 + 3 = 27. Total 40+27 = 67. We verified this in the real run. Always count ReLU/activations as zero-param (they're stateless functions).\n"
+  },
+  {
+   "category": "Q5 — Buffers vs Parameters",
+   "question": "You want to store BatchNorm running statistics. They should be saved with the model, move to GPU with .to('cuda'), but NOT be updated by the optimizer. You use:",
+   "options": [
+    "nn.Parameter",
+    "register_buffer",
+    "A plain Python attribute like self.foo = torch.zeros(...)",
+    "A NumPy array"
+   ],
+   "correct": 1,
+   "explain": "Buffers are the third category: saved in state_dict, moved by .to(), but excluded from parameters() so the optimizer leaves them alone. The model updates them manually (e.g., BatchNorm's running mean is updated inside forward during training). Plain attributes get lost on save/GPU-move.",
+   "explain_html": "\nBuffers are the third category: saved in <code>state_dict</code>, moved by <code>.to()</code>, but excluded from <code>parameters()</code> so the optimizer leaves them alone. The model updates them manually (e.g., BatchNorm's running mean is updated inside <code>forward</code> during training). Plain attributes get lost on save/GPU-move.\n"
+  }
+ ],
+ "prev": 11,
+ "next": 13,
+ "repairs": [],
+ "file": "0012-nn-module-layers-parameters.html",
+ "heading": "📚 Module 11, Lesson 0012: nn.Module, Layers & Parameters"
+}

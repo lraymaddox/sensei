@@ -1,0 +1,296 @@
+{
+ "title": "Python Crash Course",
+ "module": 0,
+ "number": 1,
+ "track": "Track 1: Foundations",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>The language we'll build everything in. If you're comfortable with code, this is a quick orientation to Python's specific dialect.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Python is a language that reads like English and runs like a script. Unlike compiled languages (C++, Java) that translate your code to machine instructions before running, Python executes line-by-line at runtime. This makes it <em>slower</em> but <em>infinitely more exploratory</em> — you can test any idea instantly. For ML/AI work, this matters: you iterate on ideas, not on build pipelines.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "why-python",
+   "title": "Why Python for AI/ML?",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Short Answer</h3>\n<p>Every major ML framework — PyTorch, TensorFlow, JAX, scikit-learn — is written in Python or has a Python API. The entire research community publishes in Python. If you want to read a paper and reproduce it, you need Python.</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> Python is the <em>interface</em>, not the <em>engine</em>. When you call <code>torch.matmul(a, b)</code>, the actual matrix multiplication runs in optimized C++/CUDA code under the hood. Python is the steering wheel; C++ and GPU kernels are the engine. This is why Python can be \"slow\" but ML can still be fast — the heavy lifting happens in compiled code.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "types",
+   "title": "Python's Core Types",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Python has four primitive types you'll use constantly:</p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Type</th><th>Example</th><th>What it is</th></tr>\n<tr><td><code>int</code></td><td><code>42</code></td><td>Whole numbers (no decimal)</td></tr>\n<tr><td><code>float</code></td><td><code>3.14</code></td><td>Decimal numbers — this is what ML weights are</td></tr>\n<tr><td><code>str</code></td><td><code>'neuron'</code></td><td>Text — used for labels, config, logging</td></tr>\n<tr><td><code>bool</code></td><td><code>True</code></td><td>True/False — used for flags, conditions</td></tr>\n</table>"
+    },
+    {
+     "type": "text",
+     "html": "<p>Here's real code with real output:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">x</span> = <span class=\"num\">42</span>                    <span class=\"cm\"># int</span>\n<span class=\"kw\">y</span> = <span class=\"num\">3.14</span>                  <span class=\"cm\"># float</span>\n<span class=\"kw\">name</span> = <span class=\"str\">'neuron'</span>          <span class=\"cm\"># str</span>\n<span class=\"kw\">is_training</span> = <span class=\"kw\">True</span>         <span class=\"cm\"># bool</span>\n\n<span class=\"fn\">print</span>(<span class=\"str\">f'x={x} (type={<span class=\"fn\">type</span>(x).__name__})'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'y={y} (type={<span class=\"fn\">type</span>(y).__name__})'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'name={name} (type={<span class=\"fn\">type</span>(name).__name__})'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'is_training={is_training} (type={<span class=\"fn\">type</span>(is_training).__name__})'</span>)</code></pre>",
+     "source": "x = 42                    # int\ny = 3.14                  # float\nname = 'neuron'          # str\nis_training = True         # bool\n\nprint(f'x={x} (type={type(x).__name__})')\nprint(f'y={y} (type={type(y).__name__})')\nprint(f'name={name} (type={type(name).__name__})')\nprint(f'is_training={is_training} (type={type(is_training).__name__})')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">x=42 (type=int)\ny=3.14 (type=float)\nname=neuron (type=str)\nis_training=True (type=bool)</span></pre>",
+     "source": "x=42 (type=int)\ny=3.14 (type=float)\nname=neuron (type=str)\nis_training=True (type=bool)"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> In ML, <strong>everything is a float</strong>. A neural network's weights are lists of floats. The input data is floats. The output predictions are floats. The <code>float</code> type is the atom of machine learning.\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> Python is <em>dynamically typed</em>. You don't declare types — Python figures it out at runtime. <code>x = 42</code> makes <code>x</code> an int. <code>x = 3.14</code> reassigns <code>x</code> to a float. This is flexible but means you can accidentally pass a string where a float is expected and Python won't stop you until it crashes at runtime. Type hints (<code>x: float = 3.14</code>) are optional and help catch this.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "lists",
+   "title": "Lists — The Workhorse",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>A list is an ordered collection. In ML, lists hold weights, features, training examples.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># A neuron's weights — a list of floats</span>\n<span class=\"kw\">weights</span> = [<span class=\"num\">0.5</span>, <span class=\"num\">-0.3</span>, <span class=\"num\">0.8</span>]\n\n<span class=\"fn\">print</span>(<span class=\"str\">f'weights={weights}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'first={weights[0]}, last={weights[-1]}, len={<span class=\"fn\">len</span>(weights)}'</span>)\n\n<span class=\"cm\"># List comprehension — apply an operation to every element</span>\n<span class=\"kw\">squared</span> = [w**<span class=\"num\">2</span> <span class=\"kw\">for</span> w <span class=\"kw\">in</span> weights]\n<span class=\"fn\">print</span>(<span class=\"str\">f'squared={squared}'</span>)</code></pre>",
+     "source": "# A neuron's weights — a list of floats\nweights = [0.5, -0.3, 0.8]\n\nprint(f'weights={weights}')\nprint(f'first={weights[0]}, last={weights[-1]}, len={len(weights)}')\n\n# List comprehension — apply an operation to every element\nsquared = [w**2 for w in weights]\nprint(f'squared={squared}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">weights=[0.5, -0.3, 0.8]\nfirst=0.5, last=0.8, len=3\nsquared=[0.25, 0.09, 0.6400000000000001]</span></pre>",
+     "source": "weights=[0.5, -0.3, 0.8]\nfirst=0.5, last=0.8, len=3\nsquared=[0.25, 0.09, 0.6400000000000001]"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>List Comprehension — The Pythonic Way</h3>\n<p><code>[w**2 for w in weights]</code> reads as: \"for each w in weights, compute w squared, and collect the results into a new list.\" This is Python's idiom for map/transform operations. It replaces:</p>\n<pre><code><span class=\"cm\"># The long way (other languages)</span>\n<span class=\"kw\">squared</span> = []\n<span class=\"kw\">for</span> w <span class=\"kw\">in</span> weights:\n    squared.append(w**<span class=\"num\">2</span>)\n\n<span class=\"cm\"># The Pythonic way</span>\n<span class=\"kw\">squared</span> = [w**<span class=\"num\">2</span> <span class=\"kw\">for</span> w <span class=\"kw\">in</span> weights]</code></pre>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> That <code>0.6400000000000001</code> is not a bug — it's <strong>floating-point representation error</strong>. Computers store floats in binary (base-2). Just like 1/3 can't be written exactly in decimal (0.333...), some fractions can't be written exactly in binary. This tiny error compounds across billions of operations in a neural network. We'll revisit this when we discuss numerical stability.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "dicts",
+   "title": "Dictionaries — Structured Data",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>A dict (dictionary) maps keys to values. Think of it as a labeled container.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># A neural network layer as a dict</span>\n<span class=\"kw\">layer</span> = {\n    <span class=\"str\">'weights'</span>: [<span class=\"num\">0.5</span>, <span class=\"num\">-0.3</span>],\n    <span class=\"str\">'bias'</span>: <span class=\"num\">0.1</span>,\n    <span class=\"str\">'activation'</span>: <span class=\"str\">'relu'</span>\n}\n\n<span class=\"fn\">print</span>(<span class=\"str\">f'layer keys={<span class=\"fn\">list</span>(layer.keys())}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'weights={layer[<span class=\"str\">\"weights\"</span>]}'</span>)</code></pre>",
+     "source": "# A neural network layer as a dict\nlayer = {\n    'weights': [0.5, -0.3],\n    'bias': 0.1,\n    'activation': 'relu'\n}\n\nprint(f'layer keys={list(layer.keys())}')\nprint(f'weights={layer[\"weights\"]}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">layer keys=['weights', 'bias', 'activation']\nweights=[0.5, -0.3]</span></pre>",
+     "source": "layer keys=['weights', 'bias', 'activation']\nweights=[0.5, -0.3]"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> A dict is like a labeled parts bin. Instead of remembering \"the weights are at index 0, the bias is at index 1,\" you ask for <code>layer['weights']</code> by name. In ML, we use dicts to hold configuration, model parameters, and metadata. Later, we'll use PyTorch's <code>state_dict</code> — a specialized dict that holds all of a model's learned parameters.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "functions",
+   "title": "Functions — Reusable Logic",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>A function packages logic you'll reuse. Here's one you'll see again: the <strong>dot product</strong>, the single most important operation in neural networks.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">def</span> <span class=\"fn\">dot_product</span>(a, b):\n    <span class=\"str\">\"\"\"Multiply matching elements and sum the results.\"\"\"</span>\n    <span class=\"kw\">return</span> <span class=\"fn\">sum</span>(ai * bi <span class=\"kw\">for</span> ai, bi <span class=\"kw\">in</span> <span class=\"fn\">zip</span>(a, b))\n\n<span class=\"kw\">result</span> = <span class=\"fn\">dot_product</span>([<span class=\"num\">1</span>, <span class=\"num\">2</span>, <span class=\"num\">3</span>], [<span class=\"num\">4</span>, <span class=\"num\">5</span>, <span class=\"num\">6</span>])\n<span class=\"fn\">print</span>(<span class=\"str\">f'dot_product([1,2,3],[4,5,6]) = {result}'</span>)</code></pre>",
+     "source": "def dot_product(a, b):\n    \"\"\"Multiply matching elements and sum the results.\"\"\"\n    return sum(ai * bi for ai, bi in zip(a, b))\n\nresult = dot_product([1, 2, 3], [4, 5, 6])\nprint(f'dot_product([1,2,3],[4,5,6]) = {result}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">dot_product([1,2,3],[4,5,6]) = 32</span></pre>",
+     "source": "dot_product([1,2,3],[4,5,6]) = 32"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>What Just Happened?</h3>\n<p><code>zip(a, b)</code> pairs up elements: <code>[(1,4), (2,5), (3,6)]</code>. Then <code>ai * bi</code> multiplies each pair: <code>[4, 10, 18]</code>. Then <code>sum()</code> adds them: <code>32</code>.</p>\n<p><strong>This is the dot product.</strong> It's the single most important operation in all of neural networks. Every neuron in every neural network ever built computes a dot product. We'll spend an entire lesson on it in Module 2 (Linear Algebra).</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Edge case:</strong> What happens if the lists are different lengths? <code>zip</code> silently truncates to the shorter one. <code>dot_product([1,2,3], [4,5])</code> = <code>1*4 + 2*5</code> = <code>14</code> — no error, no warning. This is a silent bug source. NumPy (which we'll learn next) raises an error instead, which is much safer.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "classes",
+   "title": "Classes — Building Your First Neuron",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>A class bundles data (state) and behavior (methods) together. Let's build an actual neuron — the atom of every neural network.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">class</span> <span class=\"tp\">Neuron</span>:\n    <span class=\"kw\">def</span> <span class=\"fn\">__init__</span>(self, weights, bias):\n        <span class=\"cm\"># State: the neuron's learned parameters</span>\n        self.weights = weights\n        self.bias = bias\n    \n    <span class=\"kw\">def</span> <span class=\"fn\">forward</span>(self, inputs):\n        <span class=\"cm\"># Behavior: compute the output</span>\n        total = <span class=\"fn\">dot_product</span>(self.weights, inputs) + self.bias\n        <span class=\"kw\">return</span> <span class=\"fn\">max</span>(<span class=\"num\">0</span>, total)  <span class=\"cm\"># ReLU activation</span>\n\n<span class=\"cm\"># Create a neuron with 3 weights</span>\n<span class=\"kw\">n</span> = <span class=\"tp\">Neuron</span>(weights=[<span class=\"num\">0.5</span>, <span class=\"num\">-0.3</span>, <span class=\"num\">0.8</span>], bias=<span class=\"num\">0.1</span>)\n\n<span class=\"cm\"># Feed it an input</span>\n<span class=\"kw\">output</span> = n.<span class=\"fn\">forward</span>([<span class=\"num\">1.0</span>, <span class=\"num\">2.0</span>, <span class=\"num\">3.0</span>])\n<span class=\"fn\">print</span>(<span class=\"str\">f'Neuron output = {output}'</span>)</code></pre>",
+     "source": "class Neuron:\n    def __init__(self, weights, bias):\n        # State: the neuron's learned parameters\n        self.weights = weights\n        self.bias = bias\n    \n    def forward(self, inputs):\n        # Behavior: compute the output\n        total = dot_product(self.weights, inputs) + self.bias\n        return max(0, total)  # ReLU activation\n\n# Create a neuron with 3 weights\nn = Neuron(weights=[0.5, -0.3, 0.8], bias=0.1)\n\n# Feed it an input\noutput = n.forward([1.0, 2.0, 3.0])\nprint(f'Neuron output = {output}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Neuron output = 2.4000000000000004</span></pre>",
+     "source": "Neuron output = 2.4000000000000004"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Breaking Down the Neuron</h3>\n<p>Here's what happened, step by step:</p>\n<ol>\n<li><strong>Weights</strong>: <code>[0.5, -0.3, 0.8]</code> — three numbers that determine how much each input matters</li>\n<li><strong>Bias</strong>: <code>0.1</code> — a baseline value added to shift the threshold</li>\n<li><strong>Inputs</strong>: <code>[1.0, 2.0, 3.0]</code> — the signal coming in</li>\n<li><strong>Dot product</strong>: <code>0.5×1.0 + (-0.3)×2.0 + 0.8×3.0</code> = <code>0.5 - 0.6 + 2.4</code> = <code>2.3</code></li>\n<li><strong>Add bias</strong>: <code>2.3 + 0.1</code> = <code>2.4</code></li>\n<li><strong>ReLU</strong>: <code>max(0, 2.4)</code> = <code>2.4</code> (positive, so unchanged)</li>\n</ol>\n<p><strong>You just built a neuron.</strong> Every neural network — from a simple classifier to GPT-4 — is made of these. The only differences are: (a) there are billions of them, (b) they're stacked in layers, and (c) they learn their weights from data instead of starting with hand-picked values.</p>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> A neuron is a <strong>vote</strong>. Each input is a voter. Each weight is how much that voter's opinion matters. The dot product is the weighted tally. The bias is a threshold — how many votes you need to win. ReLU is the result: if the tally exceeds the threshold, the neuron fires (passes the value forward); otherwise, it stays silent (outputs 0).\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Risks &amp; Edge Cases:</strong>\n<ul>\n<li><strong>Numerical overflow</strong>: If weights and inputs are large, the dot product can exceed what a float can represent. We'll solve this with normalization.</li>\n<li><strong>Dead neurons</strong>: If a ReLU neuron's output is always negative, it always outputs 0 and never learns. This is called the \"dying ReLU\" problem. We'll fix it with variants like Leaky ReLU.</li>\n<li><strong>Weight initialization</strong>: We hand-picked <code>[0.5, -0.3, 0.8]</code>. In practice, random initialization matters enormously — bad initialization can prevent learning entirely.</li>\n</ul>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Test your understanding. These aren't trick questions — they're designed to verify you've built a real mental model, not just read the words.</p>"
+    }
+   ]
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>You now have the Python foundation to build a neuron. In the next lesson (Module 1: NumPy), you'll:</h3>\n<ul>\n<li>Learn why we use NumPy arrays instead of Python lists for ML</li>\n<li>Understand vectorized operations — computing on entire arrays at once</li>\n<li>See how broadcasting works (it's like magic, but it's just rules)</li>\n<li>Rebuild the neuron in NumPy — the way it's actually done in practice</li>\n</ul>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Ask follow-up questions!</strong> If anything in this lesson felt fuzzy — types, lists, classes, the dot product, ReLU — ask. The instructor is here. No question is too basic. The goal is <em>storage strength</em> (long-term retention), not <em>fluency</em> (the illusion of understanding). If you can't explain it to someone else, ask.\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Types",
+   "question": "In a neural network, the weights (the numbers that determine how inputs are combined) are stored as which Python type?",
+   "options": [
+    "int — they're counts of neurons",
+    "float — they're decimal numbers that get adjusted during training",
+    "str — they're labeled by name",
+    "bool — they're on/off switches"
+   ],
+   "correct": 1,
+   "explain": "Weights are floats. During training, they're adjusted by tiny amounts (like 0.0013) — the \"learning rate\". Integers can't represent fractions, and the fine-grained adjustment is what makes learning possible. Every weight in every neural network is a float.",
+   "explain_html": "\nWeights are floats. During training, they're adjusted by tiny amounts (like 0.0013) — the \"learning rate\". Integers can't represent fractions, and the fine-grained adjustment is what makes learning possible. Every weight in every neural network is a <code>float</code>.\n"
+  },
+  {
+   "category": "Q2 — List Comprehension",
+   "question": "What does [w**2 for w in weights] do, where weights = [0.5, -0.3, 0.8]?",
+   "options": [
+    "Squares the list weights in place, modifying the original",
+    "Creates a new list [0.25, 0.09, 0.64...] by squaring each element",
+    "Raises the entire list to the power of 2, returning a single number",
+    "Iterates the list but returns nothing"
+   ],
+   "correct": 1,
+   "explain": "List comprehensions create a new list — the original is unchanged. The syntax reads as \"for each w in weights, compute w squared, and collect the results.\" The output is [0.25, 0.09, 0.6400000000000001] (that last value has floating-point representation error, which we'll revisit).",
+   "explain_html": "\nList comprehensions create a <em>new</em> list — the original is unchanged. The syntax reads as \"for each w in weights, compute w squared, and collect the results.\" The output is <code>[0.25, 0.09, 0.6400000000000001]</code> (that last value has floating-point representation error, which we'll revisit).\n"
+  },
+  {
+   "category": "Q3 — Dot Product",
+   "question": "The dot product of [1, 2, 3] and [4, 5, 6] is 32. Which computation produces this?",
+   "options": [
+    "1+2+3+4+5+6 = 21",
+    "1×4 × 2×5 × 3×6 = 720",
+    "(1×4) + (2×5) + (3×6) = 4+10+18 = 32",
+    "(1+4) × (2+5) × (3+6) = 5×7×9 = 315"
+   ],
+   "correct": 2,
+   "explain": "The dot product multiplies matching elements and sums the results. It's the weighted-sum operation at the heart of every neuron. We'll derive its geometric meaning (it measures how much two vectors \"align\") in Module 2.",
+   "explain_html": "\nThe dot product multiplies <em>matching</em> elements and <em>sums</em> the results. It's the weighted-sum operation at the heart of every neuron. We'll derive its geometric meaning (it measures how much two vectors \"align\") in Module 2.\n"
+  },
+  {
+   "category": "Q4 — ReLU",
+   "question": "A neuron with weights [0.5, -0.3, 0.8], bias 0.1, and ReLU activation receives input [-1.0, -1.0, -1.0]. What's the output?",
+   "options": [
+    "-0.5",
+    "0",
+    "0.5",
+    "Error — ReLU can't handle negative inputs"
+   ],
+   "correct": 1,
+   "explain": "Dot product: 0.5×(-1) + (-0.3)×(-1) + 0.8×(-1) = -0.5 + 0.3 - 0.8 = -1.0. Add bias: -1.0 + 0.1 = -0.9. ReLU: max(0, -0.9) = 0. The neuron is \"silent\" — it doesn't fire. This is the \"dead neuron\" risk: if weights never produce a positive output, the neuron never contributes to learning.",
+   "explain_html": "\nDot product: <code>0.5×(-1) + (-0.3)×(-1) + 0.8×(-1)</code> = <code>-0.5 + 0.3 - 0.8</code> = <code>-1.0</code>. Add bias: <code>-1.0 + 0.1</code> = <code>-0.9</code>. ReLU: <code>max(0, -0.9)</code> = <code>0</code>. The neuron is \"silent\" — it doesn't fire. This is the \"dead neuron\" risk: if weights never produce a positive output, the neuron never contributes to learning.\n"
+  },
+  {
+   "category": "Q5 — System Thinking",
+   "question": "You're building a neuron class. If you accidentally pass \"hello\" (a string) instead of a list of numbers as the inputs argument, what happens?",
+   "options": [
+    "Python immediately catches the type error at the def forward(self, inputs) line",
+    "It crashes at runtime when ai * bi tries to multiply a float by a string character",
+    "It silently works — Python converts the string to numbers",
+    "It returns 0 because string inputs are treated as empty"
+   ],
+   "correct": 1,
+   "explain": "Python is dynamically typed — it doesn't check types until the operation runs. zip([0.5, -0.3, 0.8], \"hello\") pairs each weight with a single character: [(0.5, 'h'), (-0.3, 'e'), (0.8, 'l')]. Then 0.5 * 'h' raises TypeError. This is why type hints and input validation matter. NumPy (next lesson) is much stricter and catches these earlier.",
+   "explain_html": "\nPython is dynamically typed — it doesn't check types until the operation runs. <code>zip([0.5, -0.3, 0.8], \"hello\")</code> pairs each weight with a single character: <code>[(0.5, 'h'), (-0.3, 'e'), (0.8, 'l')]</code>. Then <code>0.5 * 'h'</code> raises <code>TypeError</code>. This is why type hints and input validation matter. NumPy (next lesson) is much stricter and catches these earlier.\n"
+  }
+ ],
+ "prev": null,
+ "next": null,
+ "repairs": [],
+ "file": "0001-python-crash-course.html",
+ "heading": "📚 Module 0, Lesson 0001: Python Crash Course"
+}

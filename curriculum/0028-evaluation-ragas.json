@@ -1,0 +1,348 @@
+{
+ "title": "Evaluation — How Good Is Your RAG System?",
+ "module": null,
+ "number": 28,
+ "track": "Track 4: AI Engineering",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>\"It looks fine to me\" is not evaluation. RAG systems fail silently — answers sound confident even when retrieval returned garbage. RAGAS, golden sets, and human eval are how you actually know whether to ship.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Evaluating RAG is like grading a student who took an open-book exam. You don't just check the final answer — you check whether they (a) used the right pages (context precision), (b) used all the pages they needed (context recall), (c) didn't make things up (faithfulness), and (d) actually answered the question (answer relevance). Four grades, four different failure modes.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "why-eval",
+   "title": "Why Evaluation Is the Hardest Part",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Core Problem</h3>\n<p>A classifier is \"right\" or \"wrong\" — easy to evaluate. A RAG answer is a paragraph of natural language. Was it correct? Complete? Concise? Grounded? These are subjective, multi-dimensional, and easy to fool yourself about.</p>\n<p>Worse: RAG answers <em>sound confident even when wrong</em>. The LLM's fluency masks hallucination. You cannot eyeball your way to a good system — you need metrics.</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> \"Vibes-based\" eval (manually reading 5 answers and saying \"looks good\") is the most common reason RAG systems fail in production. The 5 you read aren't representative of the 5,000 you didn't. You need (a) automated metrics over a large query set, and (b) periodic human spot-checks.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "ragas",
+   "title": "RAGAS — The Four Core Metrics",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p><strong>RAGAS</strong> (RAG Assessment, Es et al. 2023) defines four metrics that decompose RAG quality into orthogonal failure modes.</p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Metric</th><th>Question it answers</th><th>Range</th></tr>\n<tr><td><strong>Faithfulness</strong></td><td>Did the LLM stick to the context, or hallucinate?</td><td>0–1 (1 = no hallucination)</td></tr>\n<tr><td><strong>Answer Relevance</strong></td><td>Does the answer actually address the question?</td><td>0–1 (1 = perfectly on-topic)</td></tr>\n<tr><td><strong>Context Precision</strong></td><td>Were retrieved chunks actually useful? (no junk)</td><td>0–1 (1 = all chunks relevant)</td></tr>\n<tr><td><strong>Context Recall</strong></td><td>Did retrieved context contain what was needed?</td><td>0–1 (1 = nothing missing)</td></tr>\n</table>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Inputs You Need</h3>\n<p>For each evaluation example, RAGAS requires four things:</p>\n<ul>\n<li><code>question</code> — the user query</li>\n<li><code>answer</code> — what your RAG system generated</li>\n<li><code>contexts</code> — the retrieved chunks fed to the LLM</li>\n<li><code>ground_truth</code> — the reference answer (only needed for context recall)</li>\n</ul>\n<p>The first three you have for free. <code>ground_truth</code> requires a <strong>golden set</strong> — human-curated Q&amp;A pairs (more on this below).</p>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> The four metrics form a <strong>diagnostic grid</strong>. Low faithfulness → LLM problem (try lower temperature, better prompt). Low answer relevance → prompt problem (rephrase instructions). Low context precision → retriever is returning junk (tune reranker, add threshold). Low context recall → retriever is missing things (add chunks, tune recall@k). Different fix per cell.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "faithfulness",
+   "title": "Faithfulness — No Hallucination",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Faithfulness measures whether every claim in the answer can be supported by the retrieved context. The official RAGAS implementation uses an LLM-as-judge to (1) extract atomic claims from the answer, then (2) verify each claim against context.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<h3>5-Step Math Protocol</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Symbols:</strong> <code>C</code> = set of claims extracted from answer; <code>c ∈ C</code> = one claim; <code>|C|</code> = total claims.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Plain English:</strong> Fraction of claims in the answer that the LLM-judge agrees are supported by the context.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Formula:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code>Faithfulness = (number of claims supported by context) / (total claims in answer)</code></pre>",
+     "source": "Faithfulness = (number of claims supported by context) / (total claims in answer)"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Numerical example.</strong> We approximate \"supported\" with content-word overlap (real RAGAS uses GPT-4 as judge):</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> re\n<span class=\"kw\">def</span> <span class=\"fn\">sentences</span>(text):\n    <span class=\"kw\">return</span> [s.strip() <span class=\"kw\">for</span> s <span class=\"kw\">in</span> re.<span class=\"fn\">split</span>(<span class=\"str\">r\"[.!?]+\"</span>, text) <span class=\"kw\">if</span> s.strip()]\n<span class=\"kw\">def</span> <span class=\"fn\">words</span>(s):\n    <span class=\"kw\">return</span> <span class=\"fn\">set</span>(re.<span class=\"fn\">findall</span>(<span class=\"str\">r\"\\w+\"</span>, s.lower()))\n\nanswer = <span class=\"str\">\"The Eiffel Tower is 330 meters tall.\"</span>\ncontexts = [<span class=\"str\">\"The Eiffel Tower was completed in 1889 and stands 330 meters tall.\"</span>, ...]\nctx_words = <span class=\"fn\">words</span>(<span class=\"str\">\" \"</span>.<span class=\"fn\">join</span>(contexts))\nclaims = <span class=\"fn\">sentences</span>(answer)\nsupported = <span class=\"num\">0</span>\n<span class=\"kw\">for</span> claim <span class=\"kw\">in</span> claims:\n    cw = <span class=\"fn\">words</span>(claim)\n    overlap = <span class=\"fn\">len</span>(cw &amp; ctx_words) / <span class=\"fn\">len</span>(cw)\n    <span class=\"kw\">if</span> overlap &gt;= <span class=\"num\">0.7</span>: supported += <span class=\"num\">1</span>\nfaithfulness = supported / <span class=\"fn\">len</span>(claims)</code></pre>",
+     "source": "import re\ndef sentences(text):\n    return [s.strip() for s in re.split(r\"[.!?]+\", text) if s.strip()]\ndef words(s):\n    return set(re.findall(r\"\\w+\", s.lower()))\n\nanswer = \"The Eiffel Tower is 330 meters tall.\"\ncontexts = [\"The Eiffel Tower was completed in 1889 and stands 330 meters tall.\", ...]\nctx_words = words(\" \".join(contexts))\nclaims = sentences(answer)\nsupported = 0\nfor claim in claims:\n    cw = words(claim)\n    overlap = len(cw & ctx_words) / len(cw)\n    if overlap >= 0.7: supported += 1\nfaithfulness = supported / len(claims)"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output (good answer):</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">claim: 'The Eiffel Tower is 330 meters tall'  overlap=0.86  supported=True\nFAITHFULNESS = 1/1 = 1.000</span></pre>",
+     "source": "claim: 'The Eiffel Tower is 330 meters tall'  overlap=0.86  supported=True\nFAITHFULNESS = 1/1 = 1.000"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output (bad answer — \"located in Tokyo, 500m tall\"):</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">claim: 'The Eiffel Tower is located in Tokyo and is 500 meters tall'  overlap=0.64  supported=False\nFAITHFULNESS (bad answer) = 0.000  &lt;- low because claims not in context</span></pre>",
+     "source": "claim: 'The Eiffel Tower is located in Tokyo and is 500 meters tall'  overlap=0.64  supported=False\nFAITHFULNESS (bad answer) = 0.000  <- low because claims not in context"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>One-line intuition:</strong></p>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Faithfulness is a <strong>lie detector</strong>. It checks whether the LLM \"made things up.\" If your context says \"330m\" and the answer says \"500m,\" faithfulness drops to 0 — the LLM fabricated. High faithfulness = the LLM only said what it could cite.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "relevance",
+   "title": "Answer Relevance — Did You Answer the Question?",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>An answer can be perfectly faithful (cites context) and totally irrelevant (\"The capital of France is Paris\" is a true, faithful answer to \"how tall is the Eiffel Tower?\" — but useless).</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p>RAGAS approximates answer relevance by generating <em>plausible questions</em> from the answer and measuring their similarity to the actual question. We'll approximate it more crudely with TF-IDF cosine between question and answer:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">from</span> sklearn.feature_extraction.text <span class=\"kw\">import</span> TfidfVectorizer\n<span class=\"kw\">from</span> sklearn.metrics.pairwise <span class=\"kw\">import</span> cosine_similarity\nvec = <span class=\"tp\">TfidfVectorizer</span>().<span class=\"fn\">fit</span>([question, answer] + contexts)\nrelevance = <span class=\"fn\">float</span>(cosine_similarity(vec.<span class=\"fn\">transform</span>([question]),\n                                      vec.<span class=\"fn\">transform</span>([answer]))[<span class=\"num\">0</span>,<span class=\"num\">0</span>])\n<span class=\"fn\">print</span>(<span class=\"str\">f\"ANSWER RELEVANCE = {relevance:.3f}\"</span>)</code></pre>",
+     "source": "from sklearn.feature_extraction.text import TfidfVectorizer\nfrom sklearn.metrics.pairwise import cosine_similarity\nvec = TfidfVectorizer().fit([question, answer] + contexts)\nrelevance = float(cosine_similarity(vec.transform([question]),\n                                      vec.transform([answer]))[0,0])\nprint(f\"ANSWER RELEVANCE = {relevance:.3f}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">ANSWER RELEVANCE = cos(question, answer) = 0.646</span></pre>",
+     "source": "ANSWER RELEVANCE = cos(question, answer) = 0.646"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> A cosine of 0.646 isn't \"great\" — it means question and answer share roughly 2/3 of their important words. A truly perfect answer to a perfectly-worded question would be &gt;0.8. Don't chase 1.0; aim for &gt;0.5 on average, with the metric useful mainly as a <em>comparator</em> between system versions, not an absolute grade.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "ctx-metrics",
+   "title": "Context Precision & Recall — Was Retrieval Any Good?",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>The next two metrics evaluate the <strong>retriever</strong>, not the LLM.</p>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Context Precision</h3>\n<p><strong>Question:</strong> Of the chunks you retrieved, how many were actually relevant?</p>\n<p><strong>Formula:</strong></p>\n<pre><code>Context Precision = (relevant retrieved chunks) / (total retrieved chunks)</code></pre>\n<p><strong>Real output (approximating \"relevant\" with cosine ≥ 0.15):</strong></p>\n<pre><span class=\"cm\">ctx 0: sim=0.299  relevant=True   | The Eiffel Tower was completed in 1889 and stands...\nctx 1: sim=0.046  relevant=False  | It was built for the 1889 World's Fair in Paris.\nctx 2: sim=0.098  relevant=False  | The tower grows about 15 cm in summer due to thermal...\nCONTEXT PRECISION = 1/3 = 0.333</span></pre>\n<p>Only 1 of 3 retrieved chunks was actually on-topic. Two were about related-but-irrelevant aspects (history, thermal expansion). The retriever is over-recalling; tune the reranker or add a relevance threshold.</p>\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Context Recall</h3>\n<p><strong>Question:</strong> Did the retrieved context contain everything needed to answer the question?</p>\n<p><strong>Formula:</strong> Fraction of ground-truth answer's content words present in retrieved context.</p>\n<pre><code>Context Recall = (ground-truth words covered by context) / (total ground-truth words)</code></pre>\n<p><strong>Real output:</strong></p>\n<pre><span class=\"cm\">ground-truth content words: ['330', 'eiffel', 'meters', 'tall', 'tower']\ncovered by contexts:        ['330', 'eiffel', 'meters', 'tall', 'tower']\nmissing:                     []\nCONTEXT RECALL = 5/5 = 1.000</span></pre>\n<p>All facts in the reference answer were findable in retrieved context — perfect recall. If recall drops, you're missing chunks; tune chunk size, embed more docs, or improve search.</p>\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<h3>5-Step Math Protocol — Precision &amp; Recall (the general form)</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Symbols:</strong> <code>TP</code> = true positives (relevant &amp; retrieved), <code>FP</code> = false positives (retrieved but irrelevant), <code>FN</code> = false negatives (relevant but not retrieved).</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Plain English:</strong></p>"
+    },
+    {
+     "type": "text",
+     "html": "<ul>\n<li><strong>Precision</strong> = of what we retrieved, how much was good? (quality)</li>\n<li><strong>Recall</strong> = of what was good, how much did we retrieve? (coverage)</li>\n</ul>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Derivation (one operation per line):</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># definitions of retrieved set R and relevant set G</span>\nretrieved  = R   relevant = G\nTP = |R ∩ G|  (both retrieved and relevant)\nFP = |R − G|  (retrieved but not relevant)\nFN = |G − R|  (relevant but not retrieved)\n<span class=\"cm\"># by construction |R| = TP + FP, |G| = TP + FN</span>\nPrecision = TP / (TP + FP) = TP / |R|\nRecall    = TP / (TP + FN) = TP / |G|\nF1        = 2 · P · R / (P + R)  <span class=\"cm\"># harmonic mean</span></code></pre>",
+     "source": "# definitions of retrieved set R and relevant set G\nretrieved  = R   relevant = G\nTP = |R ∩ G|  (both retrieved and relevant)\nFP = |R − G|  (retrieved but not relevant)\nFN = |G − R|  (relevant but not retrieved)\n# by construction |R| = TP + FP, |G| = TP + FN\nPrecision = TP / (TP + FP) = TP / |R|\nRecall    = TP / (TP + FN) = TP / |G|\nF1        = 2 · P · R / (P + R)  # harmonic mean"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Numerical example.</strong> Retrieved 3 chunks, 1 relevant. Relevant corpus (for this query) has 2 chunks. So <code>TP=1, FP=2, FN=1</code>. <code>Precision = 1/3 ≈ 0.33</code>, <code>Recall = 1/2 = 0.5</code>, <code>F1 = 2·(0.33·0.5)/(0.33+0.5) ≈ 0.4</code>.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>One-line intuition:</strong></p>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Precision asks \"<strong>is the junk in my results?</strong>\" Recall asks \"<strong>did I miss anything important?</strong>\" They trade off: retrieve more → higher recall, lower precision. Retrieve less → higher precision, lower recall. RAG typically tunes for recall (don't miss the answer) then uses a reranker to lift precision.\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Risks &amp; Edge Cases:</strong>\n<ul>\n<li><strong>Word-overlap recall is shallow.</strong> A ground truth saying \"330 meters\" and context saying \"330m\" or \"three hundred thirty meters\" won't overlap on words. Real RAGAS uses LLM-judge or neural entailment. Our proxy underestimates recall on paraphrased ground truths.</li>\n<li><strong>Threshold sensitivity.</strong> The \"0.15 cosine = relevant\" cutoff is arbitrary. Always sweep thresholds on your data; the right cutoff depends on embedding model and domain.</li>\n</ul>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "golden",
+   "title": "Golden Sets — The Ground Truth You Curate",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>RAGAS is only as good as your <strong>golden set</strong>: a hand-curated collection of (question, ground-truth-answer, relevant-context-ids) triples. Without this, you can compute faithfulness and answer relevance, but not context recall.</p>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>How to Build a Golden Set</h3>\n<ol>\n<li><strong>Sample real queries.</strong> Pull from logs or have domain experts write 100–500 realistic questions. Don't write \"easy\" questions — write what users actually ask.</li>\n<li><strong>Write reference answers.</strong> A human expert writes the ideal answer for each. Include 1–3 sentences; cite the facts you used.</li>\n<li><strong>Mark relevant chunks.</strong> For each question, hand-label which chunks of your corpus contain the answer. This is your ground-truth for context recall.</li>\n<li><strong>Refresh quarterly.</strong> Your corpus changes; golden sets go stale. Re-curate on a schedule.</li>\n</ol>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> A 200-item golden set is enough to detect regressions (metric drops 10% on a new version) and tune chunk size, k, reranker thresholds. Don't try to evaluate on millions of queries — 200 curated items beats 100k auto-generated ones for catching real failures.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "human",
+   "title": "Human Evaluation — The Reality Check",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Automated metrics lag behind human judgment. Run periodic <strong>Likert-scale</strong> human eval: for each (question, answer), a rater gives 1–5 on dimensions like correctness, completeness, conciseness.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code>human_eval = [\n    {<span class=\"str\">\"question\"</span>: <span class=\"str\">\"How tall is the Eiffel Tower?\"</span>, <span class=\"str\">\"rating\"</span>: <span class=\"num\">5</span>},  <span class=\"cm\"># perfect</span>\n    {<span class=\"str\">\"question\"</span>: <span class=\"str\">\"When was it built?\"</span>,            <span class=\"str\">\"rating\"</span>: <span class=\"num\">4</span>},  <span class=\"cm\"># minor missing detail</span>\n    {<span class=\"str\">\"question\"</span>: <span class=\"str\">\"Who designed it?\"</span>,              <span class=\"str\">\"rating\"</span>: <span class=\"num\">1</span>},  <span class=\"cm\"># context didn't have this</span>\n]\nmean = <span class=\"fn\">sum</span>(h[<span class=\"str\">\"rating\"</span>] <span class=\"kw\">for</span> h <span class=\"kw\">in</span> human_eval) / <span class=\"fn\">len</span>(human_eval)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"Mean Likert: {mean:.2f}\"</span>)</code></pre>",
+     "source": "human_eval = [\n    {\"question\": \"How tall is the Eiffel Tower?\", \"rating\": 5},  # perfect\n    {\"question\": \"When was it built?\",            \"rating\": 4},  # minor missing detail\n    {\"question\": \"Who designed it?\",              \"rating\": 1},  # context didn't have this\n]\nmean = sum(h[\"rating\"] for h in human_eval) / len(human_eval)\nprint(f\"Mean Likert: {mean:.2f}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Likert (1-5) human eval:\n  5/5  How tall is the Eiffel Tower?\n  4/5  When was it built?\n  1/5  Who designed it?\nMean Likert: 3.33</span></pre>",
+     "source": "Likert (1-5) human eval:\n  5/5  How tall is the Eiffel Tower?\n  4/5  When was it built?\n  1/5  Who designed it?\nMean Likert: 3.33"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Automated metrics are the <strong>scales</strong> — fast, cheap, good for tracking regressions in CI. Human eval is the <strong>taste test</strong> — slow, expensive, but the only thing that catches \"the answer is technically correct but infuriatingly verbose\" or \"the tone is wrong.\" Use both: metrics for every PR, humans for every release.\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> The 1/5 rating for \"Who designed it?\" reveals what automated metrics often miss: <em>out-of-corpus queries</em>. Your system has no answer, but the LLM will fabricate one unless you explicitly handle \"no good retrieval\" with a fallback (\"I don't have information about that\"). Always measure out-of-scope handling separately.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>You now have every piece. Lesson 0029 (Mini-project: Build a RAG System) puts it all together:</h3>\n<ul>\n<li>Take a small document corpus (5–10 docs)</li>\n<li>Chunk and embed with TF-IDF (proxy for a neural embedder)</li>\n<li>Retrieve top-k chunks by cosine similarity</li>\n<li>Run a simple generation step (extractive, not LLM — but we'll show the LLM-call shape)</li>\n<li>Run real queries and show real retrieval + generation output</li>\n</ul>\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Faithfulness Definition",
+   "question": "A RAG system retrieves context saying \"The Eiffel Tower is 330m tall\" but the LLM answers \"The Eiffel Tower is 500m tall, located in Tokyo.\" What's the faithfulness score (using claim-level verification)?",
+   "options": [
+    "1.0 — the answer is grammatically correct",
+    "0.5 — half the claim is right (Eiffel Tower)",
+    "0.0 — the answer contains claims (500m, Tokyo) not supported by the context",
+    "Undefined — faithfulness can't catch wrong numbers"
+   ],
+   "correct": 2,
+   "explain": "Faithfulness = (claims supported by context) / (total claims). \"500m\" and \"Tokyo\" are claims not in the retrieved context, so they fail verification. The whole answer's atomic claim is unsupported → 0.0. This is exactly what faithfulness is designed to catch: confident hallucinations.",
+   "explain_html": "\nFaithfulness = (claims supported by context) / (total claims). \"500m\" and \"Tokyo\" are claims not in the retrieved context, so they fail verification. The whole answer's atomic claim is unsupported → 0.0. This is exactly what faithfulness is designed to catch: confident hallucinations.\n"
+  },
+  {
+   "category": "Q2 — Metric ↔ Failure Diagnosis",
+   "question": "Your RAG system has faithfulness=0.95, answer_relevance=0.7, but context_precision=0.2 and context_recall=0.4. What's the most likely problem?",
+   "options": [
+    "The LLM is hallucinating — fix the prompt",
+    "The LLM is off-topic — fix the system prompt",
+    "The retriever is returning junk and missing important chunks — fix retrieval (chunking, k, reranker)",
+    "The embeddings are too high-dimensional"
+   ],
+   "correct": 2,
+   "explain": "Faithfulness and answer relevance are high (LLM is doing its job). Low context precision = retriever returns mostly irrelevant chunks. Low context recall = retriever is missing what's needed. Both point to the retriever, not the LLM. Fix chunking, tune recall@k, or add a reranker before touching the LLM.",
+   "explain_html": "\nFaithfulness and answer relevance are high (LLM is doing its job). Low context precision = retriever returns mostly irrelevant chunks. Low context recall = retriever is missing what's needed. Both point to the <em>retriever</em>, not the LLM. Fix chunking, tune recall@k, or add a reranker before touching the LLM.\n"
+  },
+  {
+   "category": "Q3 — Precision vs Recall",
+   "question": "You retrieve 10 chunks. 3 are relevant. The corpus actually has 5 relevant chunks for this query. What are precision and recall?",
+   "options": [
+    "P=0.3, R=0.3",
+    "P=3/10=0.3, R=3/5=0.6",
+    "P=3/5=0.6, R=3/10=0.3",
+    "P=5/10=0.5, R=3/5=0.6"
+   ],
+   "correct": 1,
+   "explain": "TP=3 (relevant & retrieved). |R|=10 retrieved total → P=3/10=0.3. |G|=5 relevant total → R=3/5=0.6. Precision penalizes junk retrieval; recall penalizes missing things. They are not symmetric — you must know both to know if retrieval is good.",
+   "explain_html": "\nTP=3 (relevant &amp; retrieved). |R|=10 retrieved total → P=3/10=0.3. |G|=5 relevant total → R=3/5=0.6. Precision penalizes junk retrieval; recall penalizes missing things. They are not symmetric — you must know both to know if retrieval is good.\n"
+  },
+  {
+   "category": "Q4 — Golden Set",
+   "question": "Why is a 200-item hand-curated golden set more useful for evaluation than 100,000 auto-generated questions?",
+   "options": [
+    "200 is faster to compute — auto-questions are slow",
+    "Auto-generated questions tend to be trivial/duplicated and miss real failure modes; a curated set captures realistic, edge-case, and adversarial queries with known-good answers",
+    "LLMs refuse to evaluate auto-generated questions",
+    "You can't compute metrics on more than 200 queries"
+   ],
+   "correct": 1,
+   "explain": "Quality > quantity for eval sets. Auto-generated questions cluster around common patterns the LLM already handles well; they miss the long tail of ambiguous, out-of-scope, multi-hop, or domain-specific queries where RAG actually fails. A small curated set with ground-truth answers and labeled relevant chunks catches real regressions; a huge synthetic set just flatters the system.",
+   "explain_html": "\nQuality &gt; quantity for eval sets. Auto-generated questions cluster around common patterns the LLM already handles well; they miss the long tail of ambiguous, out-of-scope, multi-hop, or domain-specific queries where RAG actually fails. A small curated set with ground-truth answers and labeled relevant chunks catches real regressions; a huge synthetic set just flatters the system.\n"
+  },
+  {
+   "category": "Q5 — System Thinking",
+   "question": "You ship a RAG system to production. Three months later users complain it's gotten worse. What's the right diagnostic order?",
+   "options": [
+    "Roll back to the previous LLM version",
+    "Switch to a different embedding model",
+    "Re-run the golden-set metrics on the current system vs the version you shipped — identify which metric dropped, then localize the fix",
+    "Ask users for more details — qualitative only"
+   ],
+   "correct": 2,
+   "explain": "Regression detection requires baseline metrics. Re-run your golden set: if context_recall dropped from 0.85 to 0.55, your corpus is stale (documents updated without re-embedding) or chunking changed. If faithfulness dropped, an LLM/prompt change broke grounding. Pinpoint the failing metric, then fix that component. Without baseline metrics you're guessing.",
+   "explain_html": "\nRegression detection requires baseline metrics. Re-run your golden set: if context_recall dropped from 0.85 to 0.55, your corpus is stale (documents updated without re-embedding) or chunking changed. If faithfulness dropped, an LLM/prompt change broke grounding. Pinpoint the failing metric, then fix that component. Without baseline metrics you're guessing.\n"
+  }
+ ],
+ "prev": 27,
+ "next": 29,
+ "repairs": [],
+ "file": "0028-evaluation-ragas.html",
+ "heading": "📚 Track 4, Lesson 0028: Evaluation — How Good Is Your RAG System?"
+}

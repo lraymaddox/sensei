@@ -4,7 +4,7 @@ Orchestrator  owns one lesson; runs the specialists, checks their work against
               the eval gates, sends failing work back (two redo rounds each),
               and flags whatever still fails. Every finished step is saved, so
               a restart resumes instead of starting over.
-LessonPlanner reads the paper, plans the lesson, writes the quiz.
+LessonPlanner reads the source, plans the lesson, writes the quiz.
 Narrator      writes the spoken script with board cues, then records it.
 BoardArtist   turns every cue into strokes.
 """
@@ -14,7 +14,7 @@ import os
 import re
 from pathlib import Path
 
-from . import board, db, evals, providers
+from . import board, db, evals, learner, lessondoc, providers, sandbox
 from .core import TEACH_ITEMS, Agent, feedback_block, norm, parse_json  # noqa: F401
 
 REDO_ROUNDS = 2
@@ -22,36 +22,52 @@ WORDS_PER_MIN = 150
 MAX_WORDS_BETWEEN_CUES = 42  # ~17 s at narration pace, inside the 20 s gate
 LENGTHS = {"short": (5, 3), "standard": (15, 5), "deep": (30, 8)}  # minutes, sections
 AUDIENCES = {
+    "sensei": "the learner described in the learner profile",
     "beginner": "a curious beginner with no background in the field",
     "undergrad": "an undergraduate studying the field",
     "researcher": "a researcher from a different field",
-    "expert": "an expert who only wants the paper's contributions",
+    "expert": "an expert who only wants the source's contributions",
 }
 PAPER_LIMIT = 400_000
 DATA = Path(os.environ.get("DATA_DIR", "./data"))
+def unknown_numbers(text, source):
+    """Multi-digit or decimal numbers in `text` that never appear in `source`."""
+    flat = norm(source).replace(",", "")
+    out = []
+    for n in re.findall(r"\d[\d,]*\.?\d*", text):
+        n = n.rstrip(".,").replace(",", "")
+        if (len(n) > 1 or "." in n) and n not in flat and n not in out:
+            out.append(n)
+    return out
+
+
 class LessonPlanner(Agent):
     component = "planner"
-    role = "You design lessons that teach one research paper to one learner. You only use what the paper says."
+    role = ("You design lessons for one learner in the Sensei method: build first, formalize second, and only teach "
+            "what the source material supports.")
 
     async def digest(self, paper):
         d = await self.ask("digest", (
             "Read this paper and return JSON {\"title\": str, \"authors\": str, \"summary\": str (3-5 sentences), "
             "\"key_points\": [{\"point\": str, \"quote\": str}]} with the 8-15 ideas a learner must understand. "
-            "Each quote is copied word for word from the paper.\n\n<paper>\n" + paper + "\n</paper>"),
+            "Each quote is copied word for word from the source.\n\n<source>\n" + paper + "\n</source>"),
             {"paper": paper}, component="reader")
         if not isinstance(d.get("title"), str) or not isinstance(d.get("key_points"), list):
             raise providers.ProviderError("Paper reader returned a digest without title or key_points.")
         return d
 
-    async def plan(self, digest, opts, problems=()):
+    async def plan(self, digest, opts, problems=(), kind="paper", source="", learner_ctx=""):
         minutes, n = LENGTHS[opts["length"]]
-        p = await self.ask("plan", (
-            f"Plan a {minutes}-minute narrated chalkboard lesson on this paper for {AUDIENCES[opts['audience']]}.\n"
+        about = {"paper": "Paper digest:\n" + json.dumps(digest, ensure_ascii=False),
+                 "curriculum": "The written lesson to turn into a narrated lesson:\n<source>\n" + source + "\n</source>",
+                 "topic": "Topic to teach: " + str(digest.get("title", ""))}[kind]
+        return await self.ask("plan", (
+            f"Plan a {minutes}-minute narrated chalkboard lesson for {AUDIENCES[opts['audience']]}.\n"
             f"Return JSON {{\"objectives\": [3-5 strings, each starting with a verb], \"sections\": [exactly {n} of "
             "{\"title\": str, \"goal\": str, \"key_points\": [str]}]}. Order the sections so every concept is "
-            "introduced before it is used. Every objective must be taught by at least one section.\n\n"
-            "Paper digest:\n" + json.dumps(digest, ensure_ascii=False) + feedback_block(problems)), {"paper": ""})
-        return p
+            "introduced before it is used, and start from a concrete problem before any formalism. Every objective "
+            "must be taught by at least one section. Build on what the learning records say is already known and do "
+            "not re-teach it.\n\n" + about + "\n\n" + learner_ctx + feedback_block(problems)), {"paper": "", "n": n})
 
     @staticmethod
     def plan_problems(plan, opts):
@@ -73,19 +89,32 @@ class LessonPlanner(Agent):
         return await self.ask("quiz", (
             "Write check-in quiz questions for this lesson. Return JSON {\"questions\": [{\"after_section\": int "
             "(0-based section the question follows), \"objective\": int (0-based objective it tests), \"question\": "
-            "str, \"options\": [4 strings], \"correct\": int (0-3), \"explain\": str}]}. Write at least one question "
-            "per objective. Every question must be answerable from the lesson narration alone, and the correct "
-            "answer must be true according to the paper.\n\nObjectives:\n"
+            "str, \"options\": [4 strings], \"correct\": int (0-3), \"explain\": str}]}. Write exactly 5 questions, at "
+            "least one per objective, mixing structure, logic, behavior, boundary and system-thinking questions. Every question must be answerable from the lesson narration alone, and the correct "
+            "answer must be true according to the source.\n\nObjectives:\n"
             + "\n".join(f"{i}. {o}" for i, o in enumerate(plan["objectives"]))
-            + "\n\n<lesson>\n" + lesson + "\n</lesson>\n\n<paper>\n" + paper + "\n</paper>" + feedback_block(problems)),
+            + "\n\n<lesson>\n" + lesson + "\n</lesson>\n\n<source>\n" + paper + "\n</source>" + feedback_block(problems)),
             {"paper": paper, "objectives": plan["objectives"], "n_sections": len(state["sections"]),
              "first_sentences": [s["sentences"][0]["text"] for s in state["sections"]]}, component="quiz")
+
+    async def record(self, title, lesson_text, score, total, missed, learner_ctx):
+        r = await self.ask("record", (
+            f"The learner just finished the lesson \"{title}\" and scored {score} of {total} on its quiz.\n"
+            f"Questions they got wrong: {json.dumps(missed, ensure_ascii=False)}\n\n"
+            "Write their learning record. Return JSON {\"concepts\": [str] (concepts the lesson covered), "
+            "\"insights\": [str] (the key insights, numbered order of importance), \"skills\": [str] (what they can "
+            "now do), \"zpd\": [str] (what was comfortable, what was new, what they are ready for next), \"gaps\": "
+            "[str] (what to reinforce later, weighted toward the questions they missed)}. 3-8 short items each.\n\n"
+            "<lesson>\n" + lesson_text + "\n</lesson>\n\n" + learner_ctx), {})
+        return {k: [str(x) for x in r.get(k) or []][:10] for k in learner.RECORD_KEYS}
 
     @staticmethod
     def quiz_problems(quiz, plan, n_sections):
         qs = quiz.get("questions")
         if not isinstance(qs, list) or not qs:
             return ["questions must be a non-empty list"]
+        if len(qs) != lessondoc.QUIZ_QUESTIONS:
+            return [f"malformed: there must be exactly {lessondoc.QUIZ_QUESTIONS} questions, not {len(qs)}"]
         out = []
         for i, q in enumerate(qs):
             try:
@@ -102,12 +131,51 @@ class LessonPlanner(Agent):
         return out
 
 
+class Writer(Agent):
+    component = "writer"
+    role = ("You write lessons in the Sensei method for one learner: a software engineer rebuilding math foundations "
+            "by building real things. Build first, formalize second. Teach, do not document.")
+
+    async def section(self, plan, index, kind, source, learner_ctx, earlier, problems=(), previous=None):
+        sec = plan["sections"][index]
+        grounding = {
+            "paper": "Use only what the source supports. Every number outside a formula's worked example must come "
+                     "from the source or be printed by your code.\n\n<source>\n" + source + "\n</source>",
+            "topic": "There is no source document: you are writing from your own knowledge. Prefer claims your code "
+                     "can demonstrate, and say plainly when something is a simplification.",
+        }[kind]
+        return await self.ask("doc", (
+            f"Write section {index + 1} of {len(plan['sections'])} of the written lesson: \"{sec['title']}\".\n"
+            f"Goal: {sec['goal']}\nKey points: {json.dumps(sec.get('key_points', []), ensure_ascii=False)}\n"
+            f"Lesson outline: {json.dumps([x['title'] for x in plan['sections']], ensure_ascii=False)}\n"
+            f"Already written before this section: {json.dumps(earlier, ensure_ascii=False)}\n\n"
+            "Return JSON {\"blocks\": [...]}. Block types:\n"
+            "- {\"type\":\"text\",\"text\"}: a paragraph.\n"
+            "- {\"type\":\"concept\",\"title\",\"text\"}: one idea, named.\n"
+            "- {\"type\":\"mental_model\",\"text\"}: an analogy that builds intuition.\n"
+            "- {\"type\":\"warning\",\"text\"}: a key insight, or what breaks, fails at scale or is an edge case.\n"
+            "- {\"type\":\"formula\",\"formula\",\"symbols\":[{\"symbol\",\"name\",\"meaning\"}],\"plain\",\"derivation\":[str],"
+            "\"example\",\"intuition\"}: ALL five parts every time. symbols defines every symbol in the formula; "
+            "plain is one sentence saying what it computes; derivation is one algebraic operation per step with no "
+            "step skipped; example substitutes real numbers and shows the result; intuition is one memorable line.\n"
+            "- {\"type\":\"code\",\"source\"}: Python that runs on its own and prints its results. It will be executed "
+            "in a sandbox (numpy, torch, scikit-learn and sympy are installed; no network, no files, under 60 "
+            "seconds) and its real output shown, so NEVER write the output yourself, in this block or in the text.\n\n"
+            "Rules: plain text only, no markdown or HTML. Start from a concrete problem. Include at least one "
+            "mental_model and one warning. A Greek letter may only appear after a formula's symbol table has defined "
+            "it. Include code wherever the idea can be computed. 5-9 blocks.\n\n"
+            + grounding + "\n\n" + learner_ctx
+            + (f"\n\nYour previous version of this section:\n{json.dumps(previous, ensure_ascii=False)}" if previous else "")
+            + feedback_block(problems)),
+            {"paper": source, "index": index, "title": sec["title"]})
+
+
 class Narrator(Agent):
     component = "narrator"
     role = ("You write the spoken script for a narrated chalkboard lesson on a research paper. You speak plainly, "
-            "one idea per sentence, and you never state anything the paper does not support.")
+            "one idea per sentence, and you never state anything the source does not support.")
 
-    async def script(self, state, index, paper, opts, target, problems=()):
+    async def script(self, state, index, paper, opts, target, problems=(), doc_section=None):
         plan = state["plan"]
         sec = plan["sections"][index]
         prev = state["sections"][index].get("sentences") if problems else None
@@ -115,6 +183,9 @@ class Narrator(Agent):
             f"Write the narration for section {index + 1} of {len(plan['sections'])}: \"{sec['title']}\".\n"
             f"Goal: {sec['goal']}\nKey points: {json.dumps(sec.get('key_points', []), ensure_ascii=False)}\n"
             f"Audience: {AUDIENCES[opts['audience']]}.\n"
+            + ("This is the written version of the section. Narrate it: keep its order, its mental models, its "
+               "formulas and the real code output it shows.\n<written_section>\n"
+               + json.dumps(doc_section, ensure_ascii=False) + "\n</written_section>\n" if doc_section else "") +
             f"Lesson outline, so you do not repeat other sections: {json.dumps([s['title'] for s in plan['sections']], ensure_ascii=False)}\n\n"
             "Return JSON {\"sentences\": [{\"text\": str, \"cue\": str or null}]}.\n"
             f"- Total length {int(target * 0.85)}-{int(target * 1.15)} words. Sentences are spoken aloud: no markdown, "
@@ -124,10 +195,13 @@ class Narrator(Agent):
             "Prefer diagrams and equations over copying the sentence.\n"
             f"- The first sentence has a cue. Never go more than {MAX_WORDS_BETWEEN_CUES - 7} spoken words without a new cue. "
             "The board is cleared at the start of each section and fills up, so plan 6-14 cues that fit one board.\n"
-            "- Every fact, number and equation must come from the paper. If you simplify or use an analogy, say so "
+            "- Teach the Sensei way: open with the concrete problem, say what each symbol means before using it, "
+            "state every formula in plain English, walk through a numerical example, and close an idea with a "
+            "one-line intuition.\n"
+            "- Every fact, number and equation must come from the source. If you simplify or use an analogy, say so "
             "out loud (for example \"roughly speaking\" or \"as an analogy\").\n\n"
             + (f"Your previous script:\n{json.dumps(prev, ensure_ascii=False)}\n\n" if prev else "")
-            + "<paper>\n" + paper + "\n</paper>" + feedback_block(problems)),
+            + "<source>\n" + paper + "\n</source>" + feedback_block(problems)),
             {"paper": paper, "index": index, "n_sections": len(plan["sections"]), "target_words": target})
 
     @staticmethod
@@ -151,12 +225,9 @@ class Narrator(Agent):
         total = sum(len(s["text"].split()) for s in ss)
         if not 0.8 * target <= total <= 1.2 * target:
             out.append(f"section is {total} words; it must be between {int(target * 0.8)} and {int(target * 1.2)}")
-        flat = norm(paper).replace(",", "")
         for i, s in enumerate(ss):
-            for n in re.findall(r"\d[\d,]*\.?\d*", s["text"] + " " + (s["cue"] or "")):
-                n = n.rstrip(".,").replace(",", "")
-                if (len(n) > 1 or "." in n) and n not in flat:
-                    out.append(f"sentence {i + 1} uses the number {n}, which does not appear in the paper")
+            for n in unknown_numbers(s["text"] + " " + (s["cue"] or ""), paper):
+                out.append(f"sentence {i + 1} uses the number {n}, which does not appear in the source")
         return out
 
     async def record(self, lesson_id, index, sentences):
@@ -213,6 +284,7 @@ class Orchestrator:
     def __init__(self, lesson_id):
         self.id = lesson_id
         self.planner, self.narrator, self.artist = LessonPlanner(lesson_id), Narrator(lesson_id), BoardArtist(lesson_id)
+        self.writer = Writer(lesson_id)
         self.judge = evals.Judge(lesson_id)
 
     async def save(self, state, step=None, **extra):
@@ -233,28 +305,32 @@ class Orchestrator:
 
     async def _run(self):
         row = await db.one("SELECT * FROM lessons WHERE id=%s", self.id)
-        state, opts, paper = row["state"], row["options"], row["paper_text"]
+        state, opts, source, kind = row["state"], row["options"], row["paper_text"], row.get("kind") or "paper"
         state.setdefault("flags", [])
-        state.setdefault("redos", {"planner": 0, "narrator": 0, "quiz": 0, "board": 0})
+        state.setdefault("redos", {"planner": 0, "writer": 0, "narrator": 0, "quiz": 0, "board": 0})
         await db.save_lesson(self.id, status="running", error=None)
-        if len(paper) > PAPER_LIMIT:
+        if len(source) > PAPER_LIMIT:
             raise providers.ProviderError(
-                f"The paper is {len(paper):,} characters, over the {PAPER_LIMIT:,} limit this version reads in one pass.")
+                f"The source is {len(source):,} characters, over the {PAPER_LIMIT:,} limit this version reads in one pass.")
+        learner_ctx = await learner.context()
 
         if "digest" not in state:
-            await self.save(state, "Reading the paper")
-            state["digest"] = await self.planner.digest(paper)
-            await self.save(state, title=state["digest"]["title"][:200])
+            if kind == "paper":
+                await self.save(state, "Reading the source")
+                state["digest"] = await self.planner.digest(source)
+                await self.save(state, title=state["digest"]["title"][:200])
+            else:
+                state["digest"] = {"title": row["title"]}
 
         if "plan" not in state:
             await self.save(state, "Building the lesson plan")
             problems = []
             for attempt in range(REDO_ROUNDS + 1):
-                plan = await self.planner.plan(state["digest"], opts, problems)
+                plan = await self.planner.plan(state["digest"], opts, problems, kind, source, learner_ctx)
                 problems = self.planner.plan_problems(plan, opts)
                 if not problems:
                     break
-                state["redos"]["planner"] = attempt + 1 if attempt < REDO_ROUNDS else REDO_ROUNDS
+                state["redos"]["planner"] = min(attempt + 1, REDO_ROUNDS)
             if problems:
                 raise providers.ProviderError("Lesson planner could not produce a valid plan: " + "; ".join(problems))
             state["plan"] = plan
@@ -266,13 +342,40 @@ class Orchestrator:
         plan = state["plan"]
         minutes = LENGTHS[opts["length"]][0]
         target = minutes * WORDS_PER_MIN // len(plan["sections"])
+
+        doc = row.get("doc")
+        if kind != "curriculum":
+            if not state.get("doc_done"):
+                await self._write_doc(state, kind, source, learner_ctx, row["title"])
+            doc = state["doc"]
+            if kind == "topic":
+                source = lessondoc.text_of(doc)
+                await db.save_lesson(self.id, paper_text=source)
+                self.flag(state, "faithful", "Not source-verified: this lesson was written from the model's own "
+                                             "knowledge, with no document to check it against")
+        # Narration may quote numbers the sandbox printed, so those count as known.
+        known = source + "\n" + (lessondoc.text_of(doc) if doc else "")
+
         if "sections" not in state:
             state["sections"] = [{"title": s["title"]} for s in plan["sections"]]
-
         if not state.get("script_done"):
-            await self._write_scripts(state, opts, paper, target)
+            await self._write_scripts(state, opts, source, target, known, doc if kind != "curriculum" else None)
         if "quiz" not in state:
-            await self._write_quiz(state, paper)
+            if kind == "curriculum":
+                n = len(state["sections"])
+                qs = (doc or {}).get("quiz", [])
+                state["quiz"] = [{"after_section": min(n - 1, i * n // max(1, len(qs))), "objective": None,
+                                  "question": q["question"], "options": q["options"], "correct": q["correct"],
+                                  "explain": q["explain"], "flagged": False} for i, q in enumerate(qs)]
+                state["quiz_issues"] = []
+                await self.save(state)
+            else:
+                await self._write_quiz(state, source)
+                doc["quiz"] = [{"category": "", "question": q["question"], "options": q["options"],
+                                "correct": int(q["correct"]), "explain": q["explain"]} for q in state["quiz"]]
+                state["doc"] = doc
+        if kind != "curriculum":
+            await db.save_lesson(self.id, doc=doc)
 
         await self.save(state, "Recording the narration")
         async def rec(i, sec):
@@ -294,10 +397,81 @@ class Orchestrator:
                 if not ok:
                     self.flag(state, "sync", f"{name}: {evidence}", i)
         await self.save(state)
-        await evals.write_report(self.id, state, opts, paper)
+        await evals.write_report(self.id, state, opts, source, kind=kind, doc=doc)
         await self.save(state, "Ready", status="ready")
 
-    async def _write_scripts(self, state, opts, paper, target):
+    async def _write_doc(self, state, kind, source, learner_ctx, title):
+        """Lesson writer redo loop: Sensei protocol checks, real code runs, and (for papers) the faithfulness judge."""
+        plan = state["plan"]
+        n = len(plan["sections"])
+        doc = state.setdefault("doc", {"title": title, "intro": [], "sections": [None] * n, "quiz": []})
+        secs = doc["sections"]
+        todo = {i: [] for i in range(n) if secs[i] is None}
+        found = {}
+        for rnd in range(REDO_ROUNDS + 1):
+            await self.save(state, "Writing the lesson" if rnd == 0 else f"Revising the lesson (redo {rnd})")
+            found = {}
+            for i in sorted(todo):  # in order, so each section knows what came before it
+                earlier = [{"title": s["title"], "symbols": sorted({c for b in s["blocks"] if b.get("type") == "formula"
+                                                                    for x in b.get("symbols") or [] for c in str(x.get("symbol", ""))})}
+                           for s in secs[:i] if s]
+                result = await self.writer.section(plan, i, kind, source, learner_ctx, earlier, todo[i],
+                                                   secs[i]["blocks"] if secs[i] else None)
+                probs = lessondoc.section_problems(result)
+                if probs == ["blocks must be a non-empty list of objects"]:
+                    if secs[i] is None:
+                        raise providers.ProviderError(f"Lesson writer returned no usable section {i + 1}.")
+                    found[i] = probs
+                    continue
+                secs[i] = {"title": plan["sections"][i]["title"], "blocks": result["blocks"]}
+                found[i] = probs
+            for i in sorted(todo):
+                for bi, b in enumerate(secs[i]["blocks"]):
+                    if b.get("type") != "code" or not b.get("source"):
+                        continue
+                    if not sandbox.configured():
+                        b["output"], b["ok"] = None, None
+                        continue
+                    try:
+                        r = await sandbox.run(b["source"])
+                    except RuntimeError as e:
+                        raise providers.ProviderError(str(e)) from e
+                    b["ok"] = r["exit"] == 0 and not r["timed_out"]
+                    b["output"] = r["stdout"] if b["ok"] else (r["stdout"] + r["stderr"]).strip()
+                    b["seconds"] = r["seconds"]
+                    if not b["ok"]:
+                        found[i].append(f"block {bi + 1} (code) failed when run: {r['stderr'].strip()[-600:]}")
+                    elif not r["stdout"].strip():
+                        found[i].append(f"block {bi + 1} (code) printed nothing; print the results it computes")
+                if kind == "paper":
+                    outputs = "\n".join(str(b.get("output") or "") + str(b.get("source") or "") for s in secs if s for b in s["blocks"])
+                    for bi, b in enumerate(secs[i]["blocks"]):
+                        if b.get("type") in ("text", "concept", "mental_model", "warning"):
+                            for num in unknown_numbers(lessondoc.block_text(b), source + "\n" + outputs):
+                                found[i].append(f"block {bi + 1} uses the number {num}, which is not in the source or any code output")
+                    pseudo = {"sentences": [{"text": lessondoc.block_text(b), "cue": None} for b in secs[i]["blocks"]]}
+                    for x in await self.judge.script(pseudo, source):
+                        found[i].append(f"block {x['sentence']} is {x['verdict']} by the source: {x['reason']}")
+            if all(secs):
+                for si, p in lessondoc.lesson_problems(doc):
+                    found.setdefault(n - 1 if si is None else si, []).append(p)
+            todo = {i: msgs for i, msgs in found.items() if msgs}
+            await self.save(state)
+            if not todo:
+                break
+            if rnd < REDO_ROUNDS:
+                state["redos"]["writer"] = rnd + 1
+        for i, msgs in found.items():
+            for m in msgs:
+                gate = "code" if "(code)" in m else "faithful" if ("by the source" in m or "number" in m) else "teaches"
+                self.flag(state, gate, m, i)
+        if not sandbox.configured() and any(b.get("type") == "code" for s in secs for b in s["blocks"]):
+            self.flag(state, "code", "Code was not run: no sandbox is configured, so no output is shown")
+        state["doc_problems"] = {str(i): m for i, m in found.items() if m}
+        state["doc_done"] = True
+        await self.save(state)
+
+    async def _write_scripts(self, state, opts, paper, target, known=None, doc=None):
         """Narrator redo loop: structural checks and the faithfulness judge per section, then the teaching judge."""
         secs = state["sections"]
         todo = {i: [] for i, s in enumerate(secs) if "sentences" not in s}
@@ -306,8 +480,9 @@ class Orchestrator:
                 await self.save(state, "Writing the narration" if rnd == 0 else f"Revising the narration (redo {rnd})")
 
                 async def write(i, problems):
-                    script = await self.narrator.script(state, i, paper, opts, target, problems)
-                    found = self.narrator.script_problems(script, target, paper)
+                    script = await self.narrator.script(state, i, paper, opts, target, problems,
+                                                        doc["sections"][i] if doc else None)
+                    found = self.narrator.script_problems(script, target, known or paper)
                     if found == ["sentences must be a non-empty list of {text, cue}"]:
                         if "sentences" not in secs[i]:
                             raise providers.ProviderError(f"Narrator returned no usable script for section {i + 1}.")
@@ -320,7 +495,7 @@ class Orchestrator:
                 todo = {}
                 for i, found, issues in results:
                     secs[i]["script_problems"], secs[i]["faith_issues"] = found, issues
-                    msgs = found + [f"sentence {x['sentence']} is {x['verdict']} by the paper: {x['reason']}" for x in issues]
+                    msgs = found + [f"sentence {x['sentence']} is {x['verdict']} by the source: {x['reason']}" for x in issues]
                     if msgs:
                         todo[i] = msgs
                 await self.save(state)

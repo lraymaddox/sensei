@@ -31,49 +31,55 @@ async function api(path, opts = {}) {
 const fmt = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 const msg = (text, ok) => h('div', { class: 'msg' + (ok ? ' ok' : ''), role: 'status' }, text);
 
-// ------------------------------------------------------------------ home
+// ------------------------------------------------------------------ home (library)
+const badge = (r) => h('span', { class: 'badge ' + (r.status === 'ready' ? 'ready' : r.status === 'failed' ? 'failed' : '') },
+  r.status === 'ready' ? 'Narrated' : r.status === 'failed' ? 'Failed' : r.status === 'reading' ? 'Written' : r.step || 'Queued');
 async function home() {
   const note = h('div');
   const file = h('input', { type: 'file', accept: 'application/pdf' });
   const url = h('input', { type: 'url', placeholder: 'https://arxiv.org/abs/…' });
+  const topic = h('input', { type: 'text', placeholder: 'e.g. Softmax and cross-entropy' });
   const sel = (opts) => h('select', {}, opts.map(([v, t, d]) => h('option', { value: v, selected: d }, t)));
-  const audience = sel([['beginner', 'Curious beginner'], ['undergrad', 'Undergraduate in the field', true],
-    ['researcher', 'Researcher in another field'], ['expert', 'Expert, just the contributions']]);
-  const length = sel([['short', 'Short overview (about 5 min)'], ['standard', 'Standard (about 15 min)', true],
-    ['deep', 'Deep dive (about 30 min)']]);
+  const length = sel([['short', 'Short (about 5 min)'], ['standard', 'Standard (about 15 min)', true], ['deep', 'Deep dive (about 30 min)']]);
   const board = sel([['chalk', 'Chalkboard', true], ['white', 'Whiteboard']]);
   const review = h('input', { type: 'checkbox', checked: true });
   const go = h('button', { class: 'primary', onclick: async () => {
     const fd = new FormData();
     if (file.files[0]) fd.append('file', file.files[0]);
-    fd.append('url', url.value); fd.append('audience', audience.value); fd.append('length', length.value);
+    fd.append('url', url.value); fd.append('topic', topic.value); fd.append('length', length.value);
     fd.append('board_style', board.value); fd.append('review', review.checked);
-    go.disabled = true; note.replaceChildren(msg('Reading the PDF…', true));
+    go.disabled = true; note.replaceChildren(msg('Starting…', true));
     try { const r = await api('/lessons', { method: 'POST', body: fd }); location.hash = '#/lesson/' + r.id; }
     catch (e) { note.replaceChildren(msg(e.message)); go.disabled = false; }
   } }, 'Generate lesson');
-  const list = h('div', { class: 'list' });
+  const course = h('div', { class: 'list' }), others = h('div', { class: 'list' });
   view.replaceChildren(h('div', { class: 'narrow' },
-    h('h1', {}, 'Turn a research paper into a lesson'),
+    h('h1', {}, 'Sensei'),
+    h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Curriculum'), h('a', { href: '#/conversion' }, 'Conversion report')), course),
     h('div', { class: 'card' },
-      h('h2', {}, 'The paper'),
-      h('div', { class: 'grid' }, h('label', {}, 'Upload a PDF', file), h('label', {}, 'Or paste a link (arXiv or direct PDF)', url)),
-      h('h2', {}, 'The lesson'),
-      h('div', { class: 'grid' }, h('label', {}, 'Who is it for', audience), h('label', {}, 'Lesson length', length), h('label', {}, 'Board', board)),
-      h('label', { class: 'check' }, review, 'Let me review the plan before audio is made'),
+      h('h2', {}, 'New lesson'),
+      h('div', { class: 'muted' }, 'Teach a research paper, or a topic. Fill in one of the three.'),
+      h('div', { class: 'grid' }, h('label', {}, 'Upload a paper (PDF)', file), h('label', {}, 'Or a paper link (arXiv or PDF)', url), h('label', {}, 'Or a topic', topic)),
+      h('div', { class: 'grid' }, h('label', {}, 'Lesson length', length), h('label', {}, 'Board', board)),
+      h('label', { class: 'check' }, review, 'Let me review the plan before the lesson is written'),
       note, h('div', { class: 'row' }, go, h('a', { href: '#/models' }, 'Choose which model runs each step'))),
-    h('div', { class: 'card' }, h('h2', {}, 'Your lessons'), list)));
+    h('div', { class: 'card' }, h('h2', {}, 'Papers and topics'), others)));
   async function refresh() {
     const rows = await api('/lessons');
-    list.replaceChildren(...(rows.length ? rows.map((r) => h('div', { class: 'item' },
-      h('a', { class: 'grow', href: '#/lesson/' + r.id }, r.title || 'Untitled'),
-      h('span', { class: 'badge ' + r.status }, r.status === 'ready' ? 'Ready' : r.status === 'failed' ? 'Failed' : r.step || 'Queued'),
+    const cur = rows.filter((r) => r.kind === 'curriculum'), rest = rows.filter((r) => r.kind !== 'curriculum');
+    const tracks = [...new Set(cur.map((r) => r.track))];
+    course.replaceChildren(...(cur.length ? tracks.flatMap((t) => [h('div', { class: 'eyebrow track' }, t || 'Other'),
+      ...cur.filter((r) => r.track === t).map((r) => h('div', { class: 'item' },
+        h('a', { class: 'grow', href: '#/lesson/n' + r.number }, String(r.number).padStart(4, '0') + '  ' + r.title),
+        r.best ? h('span', { class: 'badge ready' }, 'Quiz ' + r.best) : null, r.status !== 'reading' ? badge(r) : null))]) : [h('div', { class: 'muted' }, 'No curriculum lessons loaded.')]));
+    others.replaceChildren(...(rest.length ? rest.map((r) => h('div', { class: 'item' },
+      h('a', { class: 'grow', href: '#/lesson/' + r.id }, r.title || 'Untitled'), h('span', { class: 'badge' }, r.kind === 'topic' ? 'Topic' : 'Paper'), badge(r),
       h('button', { class: 'quiet', 'aria-label': 'Delete lesson ' + r.title, onclick: async () => {
         if (confirm('Delete "' + r.title + '" and its audio? This cannot be undone.')) { await api('/lessons/' + r.id, { method: 'DELETE' }); refresh(); }
-      } }, 'Delete'))) : [h('div', { class: 'muted' }, 'No lessons yet.')]));
+      } }, 'Delete'))) : [h('div', { class: 'muted' }, 'None yet.')]));
   }
-  refresh().catch((e) => list.replaceChildren(msg(e.message)));
-  const timer = setInterval(() => refresh().catch(() => {}), 4000);
+  refresh().catch((e) => course.replaceChildren(msg(e.message)));
+  const timer = setInterval(() => refresh().catch(() => {}), 5000);
   cleanup = () => clearInterval(timer);
 }
 
@@ -81,21 +87,108 @@ async function home() {
 async function lesson(id, sub) {
   let L;
   try { L = await api('/lessons/' + id); } catch (e) { view.replaceChildren(h('div', { class: 'narrow' }, msg(e.message))); return; }
-  if (L.status === 'ready') return sub === 'report' ? report(L) : player(L);
+  L.ref = L.kind === 'curriculum' ? 'n' + L.number : L.id;
+  if (sub === 'report' && L.status === 'ready') return report(L);
+  if (sub === 'read' && L.doc) return reading(L);
+  if (L.status === 'ready' && (sub === 'play' || L.kind !== 'curriculum')) return player(L);
+  if (L.status === 'reading' || L.status === 'ready') return reading(L);
   if (L.status === 'awaiting_review') return planReview(L);
   const box = h('div', { class: 'card' });
   view.replaceChildren(h('div', { class: 'narrow' }, h('h1', {}, L.title || 'New lesson'), box));
+  const readLink = L.doc && L.kind === 'curriculum' ? h('a', { href: '#/lesson/' + L.ref + '/read' }, 'Read the written lesson') : null;
   if (L.status === 'failed') {
     box.append(msg('Generation stopped: ' + L.error),
       h('div', { class: 'muted' }, 'Finished steps are kept. Retrying resumes from the step that failed.'),
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => { await api('/lessons/' + id + '/retry', { method: 'POST' }); route(); } }, 'Retry'),
-        h('a', { href: '#/models' }, 'Check model settings')));
+        h('a', { href: '#/models' }, 'Check model settings'), readLink));
     return;
   }
   box.append(h('div', { class: 'eyebrow' }, 'Generating'), h('h2', { role: 'status' }, L.step || 'Queued'),
-    h('div', { class: 'muted' }, 'You can leave this page. Generation continues on the server and resumes after a restart.'));
+    h('div', { class: 'muted' }, 'You can leave this page. Generation continues on the server and resumes after a restart.'), readLink);
   const timer = setTimeout(route, 2500);
   cleanup = () => clearTimeout(timer);
+}
+
+// ------------------------------------------------------------------ reading view
+function renderBlock(b) {
+  if (b.html != null) { const d = h('div', { class: b.type === 'symbol_table' || /<table/.test(b.html) ? 'tablewrap' : '' }); d.innerHTML = b.html; return d; } // converted lessons: markup allowlisted on the server
+  if (b.type === 'concept') return h('div', { class: 'concept-card' }, h('h3', {}, b.title), h('p', {}, b.text));
+  if (b.type === 'mental_model') return h('div', { class: 'mental-model' }, h('strong', {}, 'Mental model: '), b.text);
+  if (b.type === 'warning') return h('div', { class: 'warning-box' }, b.text);
+  if (b.type === 'code') return h('div', {}, h('pre', {}, h('code', {}, b.source)),
+    b.ok == null ? h('div', { class: 'label' }, 'Not run: no sandbox is configured, so no output is shown')
+      : [h('div', { class: 'label' }, b.ok ? 'Real output from the sandbox' : 'This code failed when run. Real error:'), h('pre', { class: b.ok ? 'out' : 'err' }, b.output)]);
+  if (b.type === 'formula') return h('div', { class: 'concept-card' },
+    h('pre', {}, b.formula),
+    h('div', { class: 'tablewrap' }, h('table', { class: 'symbol-table' }, h('thead', {}, h('tr', {}, h('th', {}, 'Symbol'), h('th', {}, 'Name'), h('th', {}, 'Plain English'))),
+      h('tbody', {}, (b.symbols || []).map((x) => h('tr', {}, h('td', {}, x.symbol), h('td', {}, x.name || ''), h('td', {}, x.meaning)))))),
+    h('div', { class: 'label' }, 'In plain English'), h('p', {}, b.plain),
+    h('div', { class: 'label' }, 'Derivation'), h('ol', {}, (b.derivation || []).map((x) => h('li', {}, x))),
+    h('div', { class: 'label' }, 'Numerical example'), h('p', {}, b.example),
+    h('div', { class: 'label' }, 'Intuition'), h('p', {}, h('strong', {}, b.intuition)));
+  return h('p', {}, b.text);
+}
+
+function reading(L) {
+  const D = L.doc, picked = D.quiz.map(() => null), result = h('div', { role: 'status' });
+  const score = h('span', {}, '0');
+  let sent = false;
+  const cards = D.quiz.map((q, i) => {
+    const exp = h('div', { class: 'explain', hidden: true }, q.explain);
+    const opts = q.options.map((o, k) => h('button', { class: 'qopt', onclick: async () => {
+      if (picked[i] != null) return;
+      picked[i] = k;
+      opts.forEach((b, j) => { b.disabled = true; if (j === q.correct) b.classList.add('correct'); else if (j === k) b.classList.add('incorrect'); });
+      exp.hidden = false;
+      score.textContent = String(picked.filter((p, j) => p === D.quiz[j].correct).length);
+      if (!sent && picked.every((p) => p != null)) {
+        sent = true; result.replaceChildren(msg('Saving your result…', true));
+        try {
+          const r = await api('/lessons/' + L.ref + '/quiz', { method: 'POST', json: { answers: picked } });
+          result.replaceChildren(msg(r.note || ('Saved: ' + r.score + ' of ' + r.total + '. Your learning record was written' + (r.record_file ? ' to learning-records/' + r.record_file + '.' : '.')), !r.note));
+        } catch (e) { result.replaceChildren(msg(e.message)); }
+      }
+    } }, o));
+    return h('div', { class: 'quiz-card' }, h('h4', {}, q.category || 'Q' + (i + 1)), h('p', {}, q.question), opts, exp);
+  });
+  const narr = h('div', { class: 'card' });
+  if (L.status === 'ready') narr.append(h('div', { class: 'row' }, h('strong', { class: 'grow' }, 'A narrated board version of this lesson is ready.'),
+    h('a', { href: '#/lesson/' + L.ref + '/play' }, 'Play it'), h('a', { href: '#/lesson/' + L.ref + '/report' }, 'Eval report')));
+  if (L.kind === 'curriculum' && (L.status === 'reading' || L.status === 'ready')) {
+    const len = h('select', { 'aria-label': 'Lesson length' }, [['short', 'Short (about 5 min)'], ['standard', 'Standard (about 15 min)'], ['deep', 'Deep dive (about 30 min)']].map(([v, t]) => h('option', { value: v }, t)));
+    const note = h('div');
+    narr.append(h('div', { class: 'row' }, h('span', { class: 'grow' }, L.status === 'ready' ? 'Make it again:' : 'Make a narrated board version of this lesson:'), len,
+      h('button', { class: 'primary', onclick: async (ev) => {
+        if (L.status === 'ready' && !confirm('Replace the existing narrated version of this lesson?')) return;
+        ev.target.disabled = true;
+        try { await api('/lessons/' + L.ref + '/narrate', { method: 'POST', json: { length: len.value, review: false } }); location.hash = '#/lesson/' + L.ref; route(); }
+        catch (e) { note.replaceChildren(msg(e.message)); ev.target.disabled = false; }
+      } }, 'Generate')), note);
+  }
+  const nav = () => h('div', { class: 'rnav' }, D.prev ? h('a', { href: '#/lesson/n' + D.prev }, '← Previous') : h('span'), h('a', { href: '#/' }, 'Library'), D.next ? h('a', { href: '#/lesson/n' + D.next }, 'Next →') : h('span'));
+  view.replaceChildren(h('div', { class: 'narrow' }, narr.childNodes.length ? narr : null,
+    L.attempts.length ? h('div', { class: 'muted' }, 'Past quiz results: ' + L.attempts.map((a) => a.score + '/' + a.total).join(', ')) : null,
+    h('article', { class: 'reading' },
+      h('h1', {}, D.heading || D.title), D.track ? h('div', { class: 'label' }, D.track) : null,
+      (D.intro || []).map(renderBlock), nav(),
+      D.sections.map((sec) => h('section', {}, h('h2', {}, sec.title), sec.blocks.map(renderBlock))),
+      D.quiz.length ? h('section', {}, h('h2', {}, 'Knowledge Check'), h('div', { class: 'scorebar' }, h('strong', {}, 'Score: ', score, ' / ' + D.quiz.length)), cards, result) : null,
+      nav()),
+    L.record ? h('details', { class: 'card' }, h('summary', {}, 'Your learning record for this lesson'), h('pre', { style: 'white-space:pre-wrap;font-size:13px' }, L.record)) : null));
+  window.scrollTo(0, 0);
+}
+
+async function conversion() {
+  const R = await api('/conversion');
+  const failed = R.filter((r) => r.checks.some((c) => !c.passed));
+  view.replaceChildren(h('div', { class: 'narrow' }, h('h1', {}, 'Conversion report'),
+    h('div', { class: R.length && !failed.length ? 'msg ok' : 'msg' }, R.length ? (R.length - failed.length) + ' of ' + R.length + ' lessons pass every check. ' + R.reduce((n, r) => n + r.quiz, 0) + ' quiz questions carried over.' : 'No conversion report found.'),
+    h('div', { class: 'card' }, h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Lesson', 'Result', 'Quiz', 'Details'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, R.map((r) => { const bad = r.checks.filter((c) => !c.passed); return h('tr', {},
+        h('td', {}, h('a', { href: '#/lesson/n' + r.number }, String(r.number).padStart(4, '0') + ' ' + r.title)),
+        h('td', { class: bad.length ? 'fail' : 'pass' }, bad.length ? 'Fail' : 'Pass'), h('td', {}, String(r.quiz)),
+        h('td', {}, bad.length ? bad.map((c) => c.name + ': ' + c.evidence).join('; ') : r.checks.map((c) => c.evidence).join(' · ') + (r.repairs.length ? ' · repaired stray markup: ' + r.repairs.join(' ') : ''))); })))))));
 }
 
 function planReview(L) {
@@ -267,13 +360,13 @@ function player(L) {
         try {
           const a = await api('/lessons/' + L.id + '/ask', { method: 'POST', json: { question: text, draw: draw.checked } });
           wait.replaceWith(h('div', { class: 'bubble' }, a.answer,
-            a.quote ? h('blockquote', { class: 'quote' }, (a.grounded ? 'From the paper: ' : 'Quote not found in the paper, treat with care: ') + '“' + a.quote + '”') : h('div', { class: 'quote' }, 'No supporting passage was cited.'),
+            a.quote ? h('blockquote', { class: 'quote' }, (a.grounded ? 'From the source: ' : 'Quote not found in the source, treat with care: ') + '“' + a.quote + '”') : h('div', { class: 'quote' }, 'No supporting passage was cited.'),
             a.elements.length ? h('button', { onclick: () => { st.tutor = a.elements; rebuildBoard(); } }, 'Show drawing on the board') : null));
           if (a.elements.length) { st.tutor = a.elements; rebuildBoard(); }
         } catch (e) { wait.replaceWith(msg(e.message)); }
         send.disabled = false;
       } }, 'Ask');
-      pane.replaceChildren(thread, h('label', {}, 'Ask about this paper', q), h('label', { class: 'check' }, draw, 'Draw the answer on the board'),
+      pane.replaceChildren(thread, h('label', {}, 'Ask about this lesson', q), h('label', { class: 'check' }, draw, 'Draw the answer on the board'),
         h('div', { class: 'row' }, send, h('button', { onclick: () => { st.tutor = null; rebuildBoard(); } }, 'Back to lesson board')));
     }
   }
@@ -281,7 +374,7 @@ function player(L) {
   view.replaceChildren(h('div', { class: 'player' },
     h('aside', { class: 'card' }, h('h2', {}, 'Lesson plan'), h('div', { class: 'muted' }, L.title),
       h('div', { class: 'eyebrow' }, 'You will be able to'), h('ul', { style: 'margin:0;padding-left:18px;font-size:14px' }, L.plan.objectives.map((o) => h('li', {}, o))),
-      h('div', { class: 'eyebrow' }, 'Sections'), outline, h('a', { href: '#/lesson/' + L.id + '/report' }, 'Eval report')),
+      h('div', { class: 'eyebrow' }, 'Sections'), outline, L.doc ? h('a', { href: '#/lesson/' + L.ref + '/read' }, 'Read the written lesson') : null, h('a', { href: '#/lesson/' + L.ref + '/report' }, 'Eval report')),
     h('section', {},
       h('div', { class: 'row', style: 'justify-content:space-between' }, title, h('div', { class: 'row' },
         seg('Board surface', [['Chalkboard', () => st.theme === 'chalk', () => { st.theme = 'chalk'; rebuildBoard(); }], ['Whiteboard', () => st.theme === 'white', () => { st.theme = 'white'; rebuildBoard(); }]]),
@@ -296,7 +389,7 @@ function player(L) {
 async function report(L) {
   const R = await api('/lessons/' + L.id + '/report');
   view.replaceChildren(h('div', { class: 'narrow' },
-    h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'Eval report'), h('a', { href: '#/lesson/' + L.id }, 'Back to the lesson')),
+    h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'Eval report'), h('a', { href: '#/lesson/' + L.ref + (L.kind === 'curriculum' ? '/play' : '') }, 'Back to the lesson')),
     h('div', { class: 'muted' }, L.title),
     h('div', { class: 'grid' }, R.gates.map((g) => h('div', { class: 'card' }, h('div', { class: g.passed ? 'pass' : 'fail' }, g.passed ? 'Pass' : 'Fail'), h('h2', {}, g.title),
       h('div', { class: 'muted' }, g.checks.filter((c) => c.passed).length + ' of ' + g.checks.length + ' checks passed')))),
@@ -360,7 +453,7 @@ function route() {
   if (cleanup) { cleanup(); cleanup = null; }
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === (parts[0] === 'models' ? 'models' : 'home')));
-  const run = parts[0] === 'lesson' && parts[1] ? lesson(parts[1], parts[2]) : parts[0] === 'models' ? models() : home();
+  const run = parts[0] === 'lesson' && parts[1] ? lesson(parts[1], parts[2]) : parts[0] === 'models' ? models() : parts[0] === 'conversion' ? conversion() : home();
   Promise.resolve(run).catch((e) => view.replaceChildren(h('div', { class: 'narrow' }, msg(e.message))));
 }
 window.addEventListener('hashchange', route);

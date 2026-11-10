@@ -1,0 +1,305 @@
+{
+ "title": "NumPy Arrays & Vectors",
+ "module": 1,
+ "number": 2,
+ "track": "Track 1: Foundations",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>The numerical engine that powers all of machine learning. Python lists are for humans; NumPy arrays are for machines.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> A Python list is a row of labeled boxes — flexible, but you have to open each box one at a time. A NumPy array is a <strong>conveyor belt</strong>: you say \"square everything\" and the whole belt transforms at once in optimized C code. This is called <em>vectorization</em>, and it's why ML is possible in Python.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "why-numpy",
+   "title": "Why NumPy?",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Problem NumPy Solves</h3>\n<p>Neural networks process <em>millions</em> of numbers. If you add two lists of a million numbers using a Python <code>for</code> loop, you wait ~35 milliseconds. With NumPy, you wait ~1 millisecond. That 26x speedup compounds: training a real model is billions of operations. Without NumPy, training takes weeks. With it, hours.</p>\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<p>Let's prove it. Here's real code with real output:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np\n<span class=\"kw\">import</span> time\n\nsize = <span class=\"num\">1_000_000</span>\n<span class=\"cm\"># Two Python lists of a million numbers each</span>\n<span class=\"kw\">py_list1</span> = <span class=\"fn\">list</span>(<span class=\"fn\">range</span>(size))\n<span class=\"kw\">py_list2</span> = <span class=\"fn\">list</span>(<span class=\"fn\">range</span>(size))\n<span class=\"cm\"># Two NumPy arrays of the same</span>\n<span class=\"kw\">np_arr1</span> = np.<span class=\"fn\">arange</span>(size)\n<span class=\"kw\">np_arr2</span> = np.<span class=\"fn\">arange</span>(size)\n\n<span class=\"cm\"># Python list: element-by-element via comprehension</span>\n<span class=\"kw\">start</span> = time.perf_counter()\n<span class=\"kw\">py_result</span> = [x + y <span class=\"kw\">for</span> x, y <span class=\"kw\">in</span> <span class=\"fn\">zip</span>(py_list1, py_list2)]\n<span class=\"kw\">py_time</span> = time.perf_counter() - start\n\n<span class=\"cm\"># NumPy: one operation, whole arrays</span>\n<span class=\"kw\">start</span> = time.perf_counter()\n<span class=\"kw\">np_result</span> = np_arr1 + np_arr2\n<span class=\"kw\">np_time</span> = time.perf_counter() - start\n\n<span class=\"fn\">print</span>(<span class=\"str\">f'Python list: {py_time*1000:.2f} ms'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'NumPy array: {np_time*1000:.3f} ms'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'Speedup: {py_time/np_time:.0f}x'</span>)</code></pre>",
+     "source": "import numpy as np\nimport time\n\nsize = 1_000_000\n# Two Python lists of a million numbers each\npy_list1 = list(range(size))\npy_list2 = list(range(size))\n# Two NumPy arrays of the same\nnp_arr1 = np.arange(size)\nnp_arr2 = np.arange(size)\n\n# Python list: element-by-element via comprehension\nstart = time.perf_counter()\npy_result = [x + y for x, y in zip(py_list1, py_list2)]\npy_time = time.perf_counter() - start\n\n# NumPy: one operation, whole arrays\nstart = time.perf_counter()\nnp_result = np_arr1 + np_arr2\nnp_time = time.perf_counter() - start\n\nprint(f'Python list: {py_time*1000:.2f} ms')\nprint(f'NumPy array: {np_time*1000:.3f} ms')\nprint(f'Speedup: {py_time/np_time:.0f}x')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Adding 1,000,000 elements:\n  Python list: 34.27 ms\n  NumPy array: 1.314 ms\n  Speedup: 26x</span></pre>",
+     "source": "Adding 1,000,000 elements:\n  Python list: 34.27 ms\n  NumPy array: 1.314 ms\n  Speedup: 26x"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> NumPy isn't \"faster Python.\" NumPy hands the entire array to a pre-compiled C routine that processes it in a tight loop with no Python interpreter overhead. The <code>+</code> operator looks like Python, but the work happens in C. This is the same trick PyTorch and TensorFlow use — Python is the steering wheel, C/C++/CUDA is the engine.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "arrays",
+   "title": "Arrays — The Core Data Structure",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>A NumPy array (<code>ndarray</code>) is a homogeneous, fixed-size, multi-dimensional grid of numbers. \"Homogeneous\" means every element is the same type — you can't mix ints and strings. This constraint is what enables the speed.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np\n\n<span class=\"kw\">a</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">1</span>, <span class=\"num\">2</span>, <span class=\"num\">3</span>, <span class=\"num\">4</span>, <span class=\"num\">5</span>])\n<span class=\"fn\">print</span>(<span class=\"str\">f'a = {a}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'type(a) = {type(a).__name__}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'a.dtype = {a.dtype}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'a.shape = {a.shape}'</span>)\n\n<span class=\"kw\">b</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">1.0</span>, <span class=\"num\">2.0</span>, <span class=\"num\">3.0</span>])\n<span class=\"fn\">print</span>(<span class=\"str\">f'b = {b}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'b.dtype = {b.dtype}'</span>)</code></pre>",
+     "source": "import numpy as np\n\na = np.array([1, 2, 3, 4, 5])\nprint(f'a = {a}')\nprint(f'type(a) = {type(a).__name__}')\nprint(f'a.dtype = {a.dtype}')\nprint(f'a.shape = {a.shape}')\n\nb = np.array([1.0, 2.0, 3.0])\nprint(f'b = {b}')\nprint(f'b.dtype = {b.dtype}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">a = [1 2 3 4 5]\ntype(a) = ndarray\na.dtype = int64\na.shape = (5,)\n\nb = [1. 2. 3.]\nb.dtype = float64</span></pre>",
+     "source": "a = [1 2 3 4 5]\ntype(a) = ndarray\na.dtype = int64\na.shape = (5,)\n\nb = [1. 2. 3.]\nb.dtype = float64"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> The <code>.shape</code> attribute tells you the array's dimensions. <code>(5,)</code> means \"a 1D array with 5 elements.\" The trailing comma is Python's way of saying \"this is a tuple.\" Shape is the single most important attribute — most ML bugs are shape mismatches. When something breaks, print the shape first.\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>dtype — The Type Contract</h3>\n<p>Notice <code>a</code> has <code>dtype=int64</code> and <code>b</code> has <code>dtype=float64</code>. NumPy infers the type from the data. If you give it integers, it makes an integer array. If you give it decimals, it makes a float array. In ML, <strong>we almost always want floats</strong> — gradients and weights are decimals. You can force it: <code>np.array([1,2,3], dtype=np.float64)</code>.</p>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "vectorized",
+   "title": "Vectorized Operations — Compute on Whole Arrays",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>This is NumPy's superpower. You apply math to an entire array with a single expression — no <code>for</code> loop needed.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">a</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">1</span>, <span class=\"num\">2</span>, <span class=\"num\">3</span>, <span class=\"num\">4</span>])\n<span class=\"fn\">print</span>(<span class=\"str\">f'a       = {a}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'a * 2   = {a * 2}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'a + 10  = {a + 10}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'a ** 2  = {a ** 2}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'a.sum() = {a.sum()}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'a.mean()= {a.mean()}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'a.max() = {a.max()}'</span>)</code></pre>",
+     "source": "a = np.array([1, 2, 3, 4])\nprint(f'a       = {a}')\nprint(f'a * 2   = {a * 2}')\nprint(f'a + 10  = {a + 10}')\nprint(f'a ** 2  = {a ** 2}')\nprint(f'a.sum() = {a.sum()}')\nprint(f'a.mean()= {a.mean()}')\nprint(f'a.max() = {a.max()}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">a       = [1 2 3 4]\na * 2   = [2 4 6 8]\na + 10  = [11 12 13 14]\na ** 2  = [ 1  4  9 16]\na.sum() = 10\na.mean()= 2.5\na.max() = 4</span></pre>",
+     "source": "a       = [1 2 3 4]\na * 2   = [2 4 6 8]\na + 10  = [11 12 13 14]\na ** 2  = [ 1  4  9 16]\na.sum() = 10\na.mean()= 2.5\na.max() = 4"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> <code>a * 2</code> reads as \"multiply every element by 2\" but the <code>2</code> (a scalar) is \"broadcast\" across the array. You don't write a loop — you describe the transformation once, and NumPy applies it everywhere. This is how you'll write entire neural network layers in one line: <code>output = relu(input @ weights + bias)</code>.\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Risks &amp; Edge Cases:</strong>\n<ul>\n<li><strong>Copy vs. view</strong>: Slicing an array (<code>a[1:4]</code>) returns a <em>view</em>, not a copy. Modifying the view changes the original. Use <code>a[1:4].copy()</code> if you need independence. This bites everyone.</li>\n<li><strong>Integer division</strong>: <code>np.array([1,2,3]) / 2</code> gives floats <code>[0.5, 1., 1.5]</code> in NumPy (unlike Python 2). But if both arrays are integer dtype, some operations stay integer. Watch your dtypes.</li>\n</ul>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "broadcasting",
+   "title": "Broadcasting — Shapes That Magically Align",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Broadcasting lets you combine arrays of <em>different</em> shapes. NumPy \"stretches\" the smaller array to match the larger one — without actually copying data. This is how you add a bias vector to every row of a batch.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">matrix</span> = np.<span class=\"fn\">array</span>([[<span class=\"num\">1</span>, <span class=\"num\">2</span>, <span class=\"num\">3</span>],\n                   [<span class=\"num\">4</span>, <span class=\"num\">5</span>, <span class=\"num\">6</span>]])\n<span class=\"fn\">print</span>(<span class=\"str\">f'matrix.shape = {matrix.shape}'</span>)\n\n<span class=\"cm\"># Add a row vector [10, 20, 30] to EVERY row</span>\n<span class=\"kw\">row_vec</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">10</span>, <span class=\"num\">20</span>, <span class=\"num\">30</span>])\n<span class=\"fn\">print</span>(<span class=\"str\">f'matrix + row_vec =\\n{matrix + row_vec}'</span>)\n\n<span class=\"cm\"># Add a column vector to EVERY column</span>\n<span class=\"kw\">col_vec</span> = np.<span class=\"fn\">array</span>([[<span class=\"num\">100</span>], [<span class=\"num\">200</span>]])\n<span class=\"fn\">print</span>(<span class=\"str\">f'matrix + col_vec =\\n{matrix + col_vec}'</span>)</code></pre>",
+     "source": "matrix = np.array([[1, 2, 3],\n                   [4, 5, 6]])\nprint(f'matrix.shape = {matrix.shape}')\n\n# Add a row vector [10, 20, 30] to EVERY row\nrow_vec = np.array([10, 20, 30])\nprint(f'matrix + row_vec =\\n{matrix + row_vec}')\n\n# Add a column vector to EVERY column\ncol_vec = np.array([[100], [200]])\nprint(f'matrix + col_vec =\\n{matrix + col_vec}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">matrix.shape = (2, 3)\n\nmatrix + row_vec =\n[[11 22 33]\n [14 25 36]]\n\nmatrix + col_vec =\n[[101 102 103]\n [204 205 206]]</span></pre>",
+     "source": "matrix.shape = (2, 3)\n\nmatrix + row_vec =\n[[11 22 33]\n [14 25 36]]\n\nmatrix + col_vec =\n[[101 102 103]\n [204 205 206]]"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Broadcasting Rule</h3>\n<p>Two shapes are compatible if, starting from the right, each dimension is either <strong>equal</strong> or one of them is <strong>1</strong>. NumPy stretches the \"1\" dimension to match. <code>(2,3) + (3,)</code> works because the trailing <code>3</code> matches, and the <code>(3,)</code> is treated as <code>(1,3)</code> then stretched to <code>(2,3)</code>.</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Edge case:</strong> Broadcasting fails silently in shape terms but can produce wrong results if shapes <em>almost</em> align. <code>(3,) + (2,)</code> raises a clear error. But <code>(3,1) + (1,3)</code> produces a <code>(3,3)</code> outer-product matrix — which may or may not be what you wanted. Always print shapes when debugging.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "aggregation",
+   "title": "Aggregation — Summarizing Along Axes",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Aggregation reduces an array to a smaller one. The <code>axis</code> parameter controls <em>which direction</em> to collapse. This is one of the most common sources of confusion, so we'll nail it now.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">m</span> = np.<span class=\"fn\">array</span>([[<span class=\"num\">1</span>, <span class=\"num\">2</span>, <span class=\"num\">3</span>], [<span class=\"num\">4</span>, <span class=\"num\">5</span>, <span class=\"num\">6</span>]])\n<span class=\"fn\">print</span>(<span class=\"str\">f'm =\\n{m}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'm.sum()        = {m.sum()}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'm.sum(axis=0)  = {m.sum(axis=0)}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'm.sum(axis=1)  = {m.sum(axis=1)}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'm.mean(axis=1) = {m.mean(axis=1)}'</span>)</code></pre>",
+     "source": "m = np.array([[1, 2, 3], [4, 5, 6]])\nprint(f'm =\\n{m}')\nprint(f'm.sum()        = {m.sum()}')\nprint(f'm.sum(axis=0)  = {m.sum(axis=0)}')\nprint(f'm.sum(axis=1)  = {m.sum(axis=1)}')\nprint(f'm.mean(axis=1) = {m.mean(axis=1)}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">m =\n[[1 2 3]\n [4 5 6]]\nm.sum()        = 21            (whole array)\nm.sum(axis=0)  = [5 7 9]  (down each column)\nm.sum(axis=1)  = [ 6 15]       (across each row)\nm.mean(axis=1) = [2. 5.]    (row means)</span></pre>",
+     "source": "m =\n[[1 2 3]\n [4 5 6]]\nm.sum()        = 21            (whole array)\nm.sum(axis=0)  = [5 7 9]  (down each column)\nm.sum(axis=1)  = [ 6 15]       (across each row)\nm.mean(axis=1) = [2. 5.]    (row means)"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> <code>axis=0</code> means \"collapse <em>down</em> the rows\" — you're left with one value per column. <code>axis=1</code> means \"collapse <em>across</em> the columns\" — you're left with one value per row. The result <em>loses</em> that axis. In neural networks, you'll use <code>axis=0</code> to average loss across a batch, and <code>axis=1</code> to sum across features for each sample.\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<p>Now let's rebuild the neuron from Lesson 0001 — but in NumPy, the way it's actually done:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">weights</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">0.5</span>, <span class=\"num\">-0.3</span>, <span class=\"num\">0.8</span>])\n<span class=\"kw\">bias</span> = <span class=\"num\">0.1</span>\n<span class=\"kw\">inputs</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">1.0</span>, <span class=\"num\">2.0</span>, <span class=\"num\">3.0</span>])\n\n<span class=\"kw\">z</span> = np.<span class=\"fn\">dot</span>(weights, inputs) + bias\n<span class=\"kw\">output</span> = np.<span class=\"fn\">maximum</span>(<span class=\"num\">0</span>, z)\n<span class=\"fn\">print</span>(<span class=\"str\">f'np.dot(weights, inputs) + bias = {z:.4f}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'ReLU({z:.4f}) = {output:.4f}'</span>)</code></pre>",
+     "source": "weights = np.array([0.5, -0.3, 0.8])\nbias = 0.1\ninputs = np.array([1.0, 2.0, 3.0])\n\nz = np.dot(weights, inputs) + bias\noutput = np.maximum(0, z)\nprint(f'np.dot(weights, inputs) + bias = {z:.4f}')\nprint(f'ReLU({z:.4f}) = {output:.4f}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">np.dot(weights, inputs) + bias = 2.4000\nReLU(2.4000) = 2.4000</span></pre>",
+     "source": "np.dot(weights, inputs) + bias = 2.4000\nReLU(2.4000) = 2.4000"
+    },
+    {
+     "type": "text",
+     "html": "<p>Same answer as Lesson 0001 (2.4), but now we can feed a <strong>batch</strong> of inputs at once:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">batch</span> = np.<span class=\"fn\">array</span>([[<span class=\"num\">1.0</span>, <span class=\"num\">2.0</span>, <span class=\"num\">3.0</span>],\n                  [<span class=\"num\">0.0</span>, <span class=\"num\">0.0</span>, <span class=\"num\">0.0</span>],\n                  [<span class=\"num\">-1.0</span>, <span class=\"num\">-1.0</span>, <span class=\"num\">-1.0</span>]])\n<span class=\"kw\">z_batch</span> = batch @ weights + bias   <span class=\"cm\"># @ is matrix multiply</span>\n<span class=\"kw\">out_batch</span> = np.<span class=\"fn\">maximum</span>(<span class=\"num\">0</span>, z_batch)\n<span class=\"fn\">print</span>(<span class=\"str\">f'batch @ weights + bias = {z_batch}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'ReLU(...) = {out_batch}'</span>)</code></pre>",
+     "source": "batch = np.array([[1.0, 2.0, 3.0],\n                  [0.0, 0.0, 0.0],\n                  [-1.0, -1.0, -1.0]])\nz_batch = batch @ weights + bias   # @ is matrix multiply\nout_batch = np.maximum(0, z_batch)\nprint(f'batch @ weights + bias = {z_batch}')\nprint(f'ReLU(...) = {out_batch}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">batch @ weights + bias = [ 2.4  0.1 -0.9]\nReLU(...) = [2.4 0.1 0. ]</span></pre>",
+     "source": "batch @ weights + bias = [ 2.4  0.1 -0.9]\nReLU(...) = [2.4 0.1 0. ]"
+    },
+    {
+     "type": "text",
+     "html": "<p>One line processed three inputs. The <code>@</code> operator did the dot product for all three rows simultaneously. <strong>This is how real neural networks process data — in batches.</strong></p>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>You can now process batches of data in NumPy. In the next lesson (Module 2: Linear Algebra), you'll:</h3>\n<ul>\n<li>Understand vectors as geometric objects, not just lists of numbers</li>\n<li>Master the dot product — the single most important operation in neural networks</li>\n<li>Learn matrix multiplication as \"batched dot products\"</li>\n<li>See how a neural network layer is literally one matrix multiply</li>\n</ul>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Recap:</strong> NumPy arrays are fast, typed, multi-dimensional grids. Vectorization lets you operate on whole arrays at once. Broadcasting aligns shapes automatically. Aggregation summarizes along axes. The <code>@</code> operator does matrix multiplication — and it's how every neural network layer is computed.\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Performance",
+   "question": "Why is np_array1 + np_array2 26x faster than [x+y for x,y in zip(list1,list2)] for a million elements?",
+   "options": [
+    "NumPy uses multiple CPU cores in parallel",
+    "The addition runs in pre-compiled C code with no Python interpreter overhead per element",
+    "NumPy skips elements that are zero",
+    "Python lists are stored on disk, NumPy arrays in RAM"
+   ],
+   "correct": 1,
+   "explain": "NumPy hands the entire array to a C function that loops in compiled machine code. A Python list comprehension re-enters the Python interpreter for every element — type checking, reference counting, object overhead. The math is identical; the execution environment is completely different. PyTorch and TensorFlow use the same principle, extended to GPUs.",
+   "explain_html": "\nNumPy hands the entire array to a C function that loops in compiled machine code. A Python list comprehension re-enters the Python interpreter for every element — type checking, reference counting, object overhead. The math is identical; the execution environment is completely different. PyTorch and TensorFlow use the same principle, extended to GPUs.\n"
+  },
+  {
+   "category": "Q2 — Shapes",
+   "question": "An array has .shape = (5,). What does this mean?",
+   "options": [
+    "A 2D array with 5 rows and an unknown number of columns",
+    "A 1D array (vector) with 5 elements",
+    "A 5-dimensional array",
+    "An error — shapes need two numbers"
+   ],
+   "correct": 1,
+   "explain": "(5,) is a tuple with one element. The trailing comma is Python syntax for a single-element tuple. It describes a 1-dimensional array — a vector — with 5 elements. A 2D array would have shape like (5, 3) (5 rows, 3 columns).",
+   "explain_html": "\n<code>(5,)</code> is a tuple with one element. The trailing comma is Python syntax for a single-element tuple. It describes a 1-dimensional array — a vector — with 5 elements. A 2D array would have shape like <code>(5, 3)</code> (5 rows, 3 columns).\n"
+  },
+  {
+   "category": "Q3 — Broadcasting",
+   "question": "You have matrix with shape (4, 3) and bias with shape (3,). What is matrix + bias?",
+   "options": [
+    "An error — shapes must match exactly",
+    "Shape (4, 3) — the bias is added to every row",
+    "Shape (4, 4) — the bias extends each column",
+    "Shape (3, 3) — only the matching columns survive"
+   ],
+   "correct": 1,
+   "explain": "Broadcasting rules: align from the right. (4,3) and (3,) → the trailing 3 matches, and (3,) is treated as (1,3) then stretched to (4,3). The bias vector is added to every row. This is exactly how you add a per-neuron bias to a batch of inputs in a neural network.",
+   "explain_html": "\nBroadcasting rules: align from the right. <code>(4,3)</code> and <code>(3,)</code> → the trailing 3 matches, and <code>(3,)</code> is treated as <code>(1,3)</code> then stretched to <code>(4,3)</code>. The bias vector is added to every row. This is exactly how you add a per-neuron bias to a batch of inputs in a neural network.\n"
+  },
+  {
+   "category": "Q4 — Aggregation Axes",
+   "question": "For a 2D array m with shape (2, 3), what does m.sum(axis=0) produce?",
+   "options": [
+    "A single number — the grand total of all elements",
+    "A row vector of length 2 — summing across columns for each row",
+    "A vector of length 3 — summing down each column",
+    "An error — axis=0 is invalid for 2D arrays"
+   ],
+   "correct": 2,
+   "explain": "axis=0 collapses the row dimension (axis 0 is the first/outer axis). You're summing \"down the rows,\" leaving one value per column → length 3. axis=1 would collapse columns, giving one value per row → length 2. Mnemonic: the axis you specify is the one that disappears.",
+   "explain_html": "\n<code>axis=0</code> collapses the row dimension (axis 0 is the first/outer axis). You're summing \"down the rows,\" leaving one value per column → length 3. <code>axis=1</code> would collapse columns, giving one value per row → length 2. Mnemonic: the axis you specify is the one that <em>disappears</em>.\n"
+  },
+  {
+   "category": "Q5 — System Thinking",
+   "question": "You write result = batch @ weights where batch is (100, 3) and weights is (3,). Then you add bias which is (5,). What happens?",
+   "options": [
+    "It works — broadcasting handles any size mismatch",
+    "The matmul gives (100,), then adding bias of shape (5,) raises a ValueError — you can't add a length-5 vector to a length-100 array",
+    "It silently truncates to the shorter length",
+    "It produces a (100, 5) matrix via outer addition"
+   ],
+   "correct": 1,
+   "explain": "batch @ weights with shapes (100,3) and (3,) produces (100,) — a dot product per row. Adding bias of shape (5,) to (100,) fails: shapes (100,) and (5,) are incompatible (neither equal nor 1). NumPy raises a clear ValueError. This is far better than Python lists' silent truncation. Always print shapes when debugging.",
+   "explain_html": "\n<code>batch @ weights</code> with shapes <code>(100,3)</code> and <code>(3,)</code> produces <code>(100,)</code> — a dot product per row. Adding <code>bias</code> of shape <code>(5,)</code> to <code>(100,)</code> fails: shapes <code>(100,)</code> and <code>(5,)</code> are incompatible (neither equal nor 1). NumPy raises a clear <code>ValueError</code>. This is far better than Python lists' silent truncation. Always print shapes when debugging.\n"
+  }
+ ],
+ "prev": null,
+ "next": null,
+ "repairs": [],
+ "file": "0002-numpy-arrays-vectors.html",
+ "heading": "📚 Module 1, Lesson 0002: NumPy Arrays & Vectors"
+}

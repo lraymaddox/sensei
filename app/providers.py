@@ -18,6 +18,7 @@ VOICE_PROVIDERS = ["elevenlabs", "openai", "google", "demo"]
 COMPONENTS = {
     "reader": "Paper reader",
     "planner": "Lesson planner",
+    "writer": "Lesson writer",
     "narrator": "Narration writer",
     "board": "Board artist",
     "voice": "Narrator voice",

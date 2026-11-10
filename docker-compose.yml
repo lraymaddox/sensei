@@ -6,14 +6,20 @@ services:
     environment:
       DATABASE_URL: postgresql://lesson:lesson@db:5432/lesson
       DATA_DIR: /data
+      SANDBOX_URL: http://sandbox:8100
     env_file:
       - path: .env
         required: false
     volumes:
       - lesson-data:/data
+      # Learning records are also written here as markdown, so the repo keeps them.
+      - ./learning-records:/srv/learning-records
+    networks: [default, sandbox]
     depends_on:
       db:
         condition: service_healthy
+      sandbox:
+        condition: service_started
     restart: unless-stopped
   db:
     image: postgres:16
@@ -29,6 +35,29 @@ services:
       timeout: 3s
       retries: 20
     restart: unless-stopped
+  # Runs lesson code. It sits on an internal-only network, so it has no route
+  # to the internet or to the database; only the app can reach it.
+  sandbox:
+    build:
+      context: ./sandbox
+      args:
+        WITH_TORCH: ${SANDBOX_WITH_TORCH:-1}
+    environment:
+      RUN_TIMEOUT_S: "60"
+      RUN_MEMORY_MB: "1024"
+    networks: [sandbox]
+    read_only: true
+    tmpfs:
+      - /scratch:size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    pids_limit: 256
+    cpus: 2
+    restart: unless-stopped
+networks:
+  sandbox:
+    internal: true
 volumes:
   lesson-data:
   lesson-db:
