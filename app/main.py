@@ -365,9 +365,21 @@ async def models(provider: str, kind: str = "text"):
         raise HTTPException(502, f"Could not list models for {provider}: {e}")
 
 
+# Without this a browser may keep running the script it loaded before the app was rebuilt,
+# which fails on lesson kinds that script has never heard of.
+REVALIDATE = {"Cache-Control": "no-cache"}
+
+
 @app.get("/")
 async def index():
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html", headers=REVALIDATE)
 
 
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+class RevalidatedStatic(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.update(REVALIDATE)
+        return response
+
+
+app.mount("/static", RevalidatedStatic(directory=STATIC), name="static")
