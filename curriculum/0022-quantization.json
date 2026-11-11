@@ -1,0 +1,306 @@
+{
+ "title": "Quantization — Making Models Smaller",
+ "module": 21,
+ "number": 22,
+ "track": "Track 3: Deep Learning Engineering",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>A 7-billion-parameter LLM in fp32 is 28GB — too big for a consumer GPU, too expensive to serve at scale. <strong>Quantization</strong> shrinks it by representing each weight with fewer bits: fp32 → fp16 (2× smaller) → int8 (4× smaller) → 4-bit (8× smaller). The magic: you lose almost no quality. This lesson derives the absmax scheme, runs real int8 quantization, shows why group quantization beats per-tensor, and covers NF4 (the scheme behind QLoRA).</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Quantization is like converting a high-resolution photo to JPEG. You throw away precision that doesn't matter to the eye (or, here, to the model's output). A weight of <code>0.73218946</code> and a weight of <code>0.73</code> produce nearly identical outputs after softmax — the difference is noise. Quantization systematically snaps continuous values to a small grid of representable levels, trading a tiny bit of accuracy for a huge reduction in memory and compute.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "why",
+   "title": "Why Quantize? — The Memory Wall",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>LLMs are memory-bound. During inference, the dominant cost is <em>loading weights from memory</em>, not computing on them. Halving the weight size roughly doubles throughput. This is why quantization is the single highest-impact optimization in LLM serving.</p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Model</th><th>Params</th><th>fp32</th><th>fp16</th><th>int8</th><th>4-bit</th></tr>\n<tr><td>Llama-7B</td><td>7B</td><td>28 GB</td><td>14 GB</td><td>7 GB</td><td>3.5 GB</td></tr>\n<tr><td>Llama-13B</td><td>13B</td><td>52 GB</td><td>26 GB</td><td>13 GB</td><td>6.5 GB</td></tr>\n<tr><td>Llama-70B</td><td>70B</td><td>280 GB</td><td>140 GB</td><td>70 GB</td><td>35 GB</td></tr>\n</table>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The deployment story</h3>\n<p>A 7B model in fp32 needs an A100 80GB (~$10k GPU). In 4-bit it needs 3.5GB — it runs on a phone. Quantization is what moved LLMs from data-center-only to \"runs on your laptop.\" The entire open-source LLM ecosystem (llama.cpp, Ollama, LM Studio) is built on quantization.</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight — quantization is mostly free quality-wise.</strong> Going fp32 → int8 typically loses &lt;1% accuracy on benchmarks. Going int8 → 4-bit loses another ~1–2%. For most use cases this is invisible. The cases where it bites: very small models (where every weight matters), extreme outlier weights (which we'll handle with group quantization), and tasks sensitive to tiny logit changes (multiple-choice, ranking).\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "precision",
+   "title": "Number Precision — How Floats Are Stored",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Computers store numbers as fixed-width bit patterns. More bits = more precision + more range, but more memory:</p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Type</th><th>Bits</th><th>Bytes</th><th>What it gives</th></tr>\n<tr><td>fp32 (float)</td><td>32</td><td>4</td><td>Training default. ~7 decimal digits, huge range.</td></tr>\n<tr><td>fp16 (half)</td><td>16</td><td>2</td><td>Inference default. ~3 decimal digits, limited range (±65504).</td></tr>\n<tr><td>bf16 (bfloat)</td><td>16</td><td>2</td><td>Same size as fp16 but trades precision for range — stable for training.</td></tr>\n<tr><td>int8</td><td>8</td><td>1</td><td>256 levels. No decimals — needs a scale factor.</td></tr>\n<tr><td>int4 / NF4</td><td>4</td><td>0.5</td><td>16 levels. The frontier of practical quantization.</td></tr>\n</table>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model — quantization is grid snapping.</strong> A float can take ~4 billion distinct values in fp32. An int8 can take only 256. Quantization maps each float to the nearest of 256 grid points, storing only the grid index (1 byte). To read it back, you multiply by a scale factor to recover an approximation of the original float. The finer the grid relative to the data's spread, the smaller the error.\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>fp16 vs bf16 — a common confusion.</strong> Both are 16 bits. fp16 has 10 mantissa bits (precision) + 5 exponent bits (range) → can overflow at 65504. bf16 has 7 mantissa bits (less precision) + 8 exponent bits (same range as fp32) → never overflows in normal training. <strong>Use bf16 for training, fp16 for inference.</strong> Getting this wrong causes NaN losses (fp16) or wasted precision (bf16 for inference).\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "absmax",
+   "title": "Absmax Quantization — The Simplest Int8 Scheme",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>The absmax scheme maps the weight matrix's range [−max, +max] onto int8's range [−127, +127]:</p>"
+    },
+    {
+     "type": "flow",
+     "html": "<div class=\"flow-diagram\">\n<div class=\"flow-accent\">1. Find the largest absolute value in the weight matrix: absmax = max(|W|).</div>\n<div class=\"flow-accent\">2. Compute the scale: scale = absmax / 127.</div>\n<div class=\"flow-accent\">3. Quantize: q = round(W / scale), stored as int8.</div>\n<div class=\"flow-accent\">4. Dequantize (to use): W_approx = q × scale.</div>\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<p>One scale factor for the whole matrix. Simple, fast, and the baseline every other scheme compares against.</p>"
+    }
+   ]
+  },
+  {
+   "id": "math",
+   "title": "5-Step Math Protocol — Absmax Int8 Quantization",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<h3>Step 1 — Symbol Table</h3>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Meaning</th></tr>\n<tr><td>W</td><td>The original weight matrix (fp32), shape (d_out, d_in).</td></tr>\n<tr><td>|W|</td><td>Element-wise absolute value of W.</td></tr>\n<tr><td>absmax</td><td>The single largest absolute value in W: max(|W|).</td></tr>\n<tr><td>scale</td><td>The quantization scale: scale = absmax / 127.</td></tr>\n<tr><td>q</td><td>The quantized int8 matrix: q = round(W / scale), values in [−127, 127].</td></tr>\n<tr><td>W_approx</td><td>The dequantized reconstruction: W_approx = q × scale.</td></tr>\n</table>"
+    },
+    {
+     "type": "text",
+     "html": "<h3>Step 2 — Plain-English Formula</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p><em>\"Compress W to int8 by dividing every element by (absmax/127) and rounding; recover an approximation by multiplying back. The error is bounded by half a quantization step.\"</em></p>"
+    },
+    {
+     "type": "text",
+     "html": "<h3>Step 3 — Step-by-Step Derivation</h3>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># Step A: find the dynamic range of the data</span>\nabsmax = max( |W_ij|  for all i,j )          <span class=\"cm\"># a single positive float</span>\n\n<span class=\"cm\"># Step B: compute the scale that maps [-absmax, +absmax] -&gt; [-127, +127]</span>\nscale = absmax / 127.0\n\n<span class=\"cm\"># Step C: quantize — snap each weight to the nearest int8 grid point</span>\nq_ij = round( W_ij / scale )                  <span class=\"cm\"># now an integer in [-127, 127]</span>\n\n<span class=\"cm\"># Step D: store q (1 byte per element) + scale (1 float, shared)</span>\n\n<span class=\"cm\"># Step E: dequantize at inference time</span>\nW_approx_ij = q_ij × scale                    <span class=\"cm\"># close to W_ij but not exact</span>\n\n<span class=\"cm\"># Error analysis:</span>\n<span class=\"cm\">#   The quantization step size = scale. Each weight is snapped to the</span>\n<span class=\"cm\">#   nearest grid point, so the worst-case error is scale/2.</span>\n<span class=\"cm\">#   Mean error ≈ scale/4 (uniformly distributed rounding).</span></code></pre>",
+     "source": "# Step A: find the dynamic range of the data\nabsmax = max( |W_ij|  for all i,j )          # a single positive float\n\n# Step B: compute the scale that maps [-absmax, +absmax] -> [-127, +127]\nscale = absmax / 127.0\n\n# Step C: quantize — snap each weight to the nearest int8 grid point\nq_ij = round( W_ij / scale )                  # now an integer in [-127, 127]\n\n# Step D: store q (1 byte per element) + scale (1 float, shared)\n\n# Step E: dequantize at inference time\nW_approx_ij = q_ij × scale                    # close to W_ij but not exact\n\n# Error analysis:\n#   The quantization step size = scale. Each weight is snapped to the\n#   nearest grid point, so the worst-case error is scale/2.\n#   Mean error ≈ scale/4 (uniformly distributed rounding)."
+    },
+    {
+     "type": "text",
+     "html": "<h3>Step 4 — Numerical Example (from the real code below)</h3>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># A 4096×4096 fp32 weight matrix, standard normal init:</span>\nabsmax ≈ 5.30\nscale  = 5.30 / 127 = 0.0417\n\n<span class=\"cm\"># Sample values:</span>\noriginal     int8      dequantized     error\n-1.1258  -&gt;   -27  -&gt;  -1.1263         0.0005\n-1.1524  -&gt;   -28  -&gt;  -1.1680         0.0156\n-0.2506  -&gt;    -6  -&gt;  -0.2503         0.0003\n\n<span class=\"cm\"># Aggregate error over the whole 16.7M-element matrix:</span>\nmean abs error: 0.01043   (relative: 1.31% of typical weight magnitude)\nmax abs error:  0.02086   (= scale/2 = 0.0417/2, exactly as predicted)</code></pre>",
+     "source": "# A 4096×4096 fp32 weight matrix, standard normal init:\nabsmax ≈ 5.30\nscale  = 5.30 / 127 = 0.0417\n\n# Sample values:\noriginal     int8      dequantized     error\n-1.1258  ->   -27  ->  -1.1263         0.0005\n-1.1524  ->   -28  ->  -1.1680         0.0156\n-0.2506  ->    -6  ->  -0.2503         0.0003\n\n# Aggregate error over the whole 16.7M-element matrix:\nmean abs error: 0.01043   (relative: 1.31% of typical weight magnitude)\nmax abs error:  0.02086   (= scale/2 = 0.0417/2, exactly as predicted)"
+    },
+    {
+     "type": "text",
+     "html": "<h3>Step 5 — One-Line Intuition</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Quantization snaps each weight to the nearest point on a fixed grid; the grid spacing (scale) sets the maximum error, which is why outliers that stretch the grid hurt everyone.</strong></p>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>The outlier problem — why a single bad weight hurts all the others.</strong> If one weight is 100× larger than the rest, absmax is dominated by it, so scale becomes huge, so all the normal weights (which live in [−1, +1]) get snapped to a tiny number of grid points — precision collapses for everyone. This is the central pathology absmax suffers from and the motivation for group quantization (next section). Real LLMs have notorious outlier channels (a few dimensions with 10–100× larger weights) that single-scale quantization handles badly.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "code",
+   "title": "Real Code — Int8 Quantization in PyTorch",
+   "blocks": [
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> torch\ntorch.manual_seed(<span class=\"num\">0</span>)\n\n<span class=\"cm\"># === Fake FP32 \"model\": a linear layer's weights ===</span>\nW_fp32 = torch.randn(<span class=\"num\">4096</span>, <span class=\"num\">4096</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"FP32 size: {W_fp32.numel()*4/1e6:.1f} MB\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"FP16 size: {W_fp32.numel()*2/1e6:.1f} MB\"</span>)\n\n<span class=\"cm\"># === INT8 absmax quantization ===</span>\n<span class=\"kw\">def</span> <span class=\"fn\">quantize_int8</span>(W):\n    absmax = W.abs().max()\n    scale = absmax / <span class=\"num\">127.0</span>\n    q = torch.round(W / scale).to(torch.int8)\n    <span class=\"kw\">return</span> q, scale\n\n<span class=\"kw\">def</span> <span class=\"fn\">dequantize</span>(q, scale):\n    <span class=\"kw\">return</span> q.to(torch.float32) * scale\n\nq8, scale8 = quantize_int8(W_fp32)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"INT8 size: {q8.numel()*1/1e6:.1f} MB (scale={scale8.item():.4f})\"</span>)\n\nW_recon = dequantize(q8, scale8)\nerr = (W_fp32 - W_recon).abs().mean().item()\n<span class=\"fn\">print</span>(<span class=\"str\">f\"INT8 mean abs error: {err:.5f}\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"relative error: {err/W_fp32.abs().mean().item()*100:.2f}%\"</span>)\n\n<span class=\"cm\"># Show sample quantized values</span>\n<span class=\"fn\">print</span>(<span class=\"str\">\"\\nsample: original -&gt; int8 -&gt; dequantized\"</span>)\n<span class=\"kw\">for</span> i <span class=\"kw\">in</span> <span class=\"fn\">range</span>(<span class=\"num\">3</span>):\n    <span class=\"fn\">print</span>(<span class=\"str\">f\"  {W_fp32[0,i].item():+.4f} -&gt; {q8[0,i].item():+4d} -&gt; {W_recon[0,i].item():+.4f}\"</span>)\n\n<span class=\"cm\"># === PyTorch native dynamic quantization ===</span>\nlinear = torch.nn.Linear(<span class=\"num\">16</span>, <span class=\"num\">16</span>)\nx = torch.randn(<span class=\"num\">4</span>, <span class=\"num\">16</span>)\ny_fp32 = linear(x)\nq_linear = torch.ao.quantization.quantize_dynamic(\n    linear, {torch.nn.Linear}, dtype=torch.qint8)\ny_q = q_linear(x)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"\\ntorch dynamic quant: max|y_fp32 - y_int8| = {(y_fp32-y_q).abs().max().item():.6f}\"</span>)</code></pre>",
+     "source": "import torch\ntorch.manual_seed(0)\n\n# === Fake FP32 \"model\": a linear layer's weights ===\nW_fp32 = torch.randn(4096, 4096)\nprint(f\"FP32 size: {W_fp32.numel()*4/1e6:.1f} MB\")\nprint(f\"FP16 size: {W_fp32.numel()*2/1e6:.1f} MB\")\n\n# === INT8 absmax quantization ===\ndef quantize_int8(W):\n    absmax = W.abs().max()\n    scale = absmax / 127.0\n    q = torch.round(W / scale).to(torch.int8)\n    return q, scale\n\ndef dequantize(q, scale):\n    return q.to(torch.float32) * scale\n\nq8, scale8 = quantize_int8(W_fp32)\nprint(f\"INT8 size: {q8.numel()*1/1e6:.1f} MB (scale={scale8.item():.4f})\")\n\nW_recon = dequantize(q8, scale8)\nerr = (W_fp32 - W_recon).abs().mean().item()\nprint(f\"INT8 mean abs error: {err:.5f}\")\nprint(f\"relative error: {err/W_fp32.abs().mean().item()*100:.2f}%\")\n\n# Show sample quantized values\nprint(\"\\nsample: original -> int8 -> dequantized\")\nfor i in range(3):\n    print(f\"  {W_fp32[0,i].item():+.4f} -> {q8[0,i].item():+4d} -> {W_recon[0,i].item():+.4f}\")\n\n# === PyTorch native dynamic quantization ===\nlinear = torch.nn.Linear(16, 16)\nx = torch.randn(4, 16)\ny_fp32 = linear(x)\nq_linear = torch.ao.quantization.quantize_dynamic(\n    linear, {torch.nn.Linear}, dtype=torch.qint8)\ny_q = q_linear(x)\nprint(f\"\\ntorch dynamic quant: max|y_fp32 - y_int8| = {(y_fp32-y_q).abs().max().item():.6f}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output (this machine, torch 2.8.0):</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">FP32 size: 67.1 MB\nFP16 size: 33.6 MB\nINT8 size:  16.8 MB (scale=0.0417)\nINT8 mean abs error: 0.01043\nrelative error: 1.31%\n\nsample: original -&gt; int8 -&gt; dequantized\n  -1.1258 -&gt;  -27 -&gt; -1.1263\n  -1.1524 -&gt;  -28 -&gt; -1.1680\n  -0.2506 -&gt;   -6 -&gt; -0.2503\n\ntorch dynamic quant: max|y_fp32 - y_int8| = 0.000000</span></pre>",
+     "source": "FP32 size: 67.1 MB\nFP16 size: 33.6 MB\nINT8 size:  16.8 MB (scale=0.0417)\nINT8 mean abs error: 0.01043\nrelative error: 1.31%\n\nsample: original -> int8 -> dequantized\n  -1.1258 ->  -27 -> -1.1263\n  -1.1524 ->  -28 -> -1.1680\n  -0.2506 ->   -6 -> -0.2503\n\ntorch dynamic quant: max|y_fp32 - y_int8| = 0.000000"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Reading the output</h3>\n<ul>\n<li><strong>Memory:</strong> 67.1 MB (fp32) → 16.8 MB (int8) = exactly 4× reduction, as expected (4 bytes → 1 byte).</li>\n<li><strong>Error:</strong> mean abs error 0.01043, relative error 1.31%. Tiny. The dequantized weights are within 1.3% of the originals on average.</li>\n<li><strong>Max error 0.021 ≈ scale/2 = 0.0417/2</strong> — exactly the theoretical worst case (rounding to nearest grid point).</li>\n<li><strong>PyTorch's built-in quantization</strong> produces essentially identical outputs (max diff 0.000000) — confirming our from-scratch implementation matches the library.</li>\n</ul>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Note on the PyTorch API:</strong> <code>torch.ao.quantization.quantize_dynamic</code> is deprecated as of torch 2.8 and will move to the <code>torchao</code> package by 2.10. The migration path is <code>torchao.quantization.quantize_</code>. The math is identical; only the import changes. For learning, the from-scratch <code>quantize_int8</code> above is the clearest reference.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "group",
+   "title": "Group Quantization — Beating the Outlier Problem",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Instead of one scale for the whole matrix, compute a separate scale for each small group of weights (e.g., every 64 consecutive weights). Each group has its own absmax, so an outlier in group 47 doesn't inflate the scale for groups 0–46.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># Per-tensor (absmax): one scale for all 16.7M weights</span>\n<span class=\"cm\"># Per-group: one scale per group_size weights (e.g., 64)</span>\n\n<span class=\"cm\"># Tradeoff:</span>\n<span class=\"cm\">#   smaller group -&gt; more scales -&gt; more overhead -&gt; less outlier damage</span>\n<span class=\"cm\">#   larger group  -&gt; fewer scales -&gt; less overhead -&gt; more outlier damage</span></code></pre>",
+     "source": "# Per-tensor (absmax): one scale for all 16.7M weights\n# Per-group: one scale per group_size weights (e.g., 64)\n\n# Tradeoff:\n#   smaller group -> more scales -> more overhead -> less outlier damage\n#   larger group  -> fewer scales -> less overhead -> more outlier damage"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output — group-size effect on error (same matrix):</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">group_size= 4096: groups=  4096, mean abs error=0.007494\ngroup_size= 1024: groups= 16384, mean abs error=0.006774\ngroup_size=  256: groups= 65536, mean abs error=0.005970\ngroup_size=   64: groups=262144, mean abs error=0.005033</span></pre>",
+     "source": "group_size= 4096: groups=  4096, mean abs error=0.007494\ngroup_size= 1024: groups= 16384, mean abs error=0.006774\ngroup_size=  256: groups= 65536, mean abs error=0.005970\ngroup_size=   64: groups=262144, mean abs error=0.005033"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>What this shows</h3>\n<p>Cutting group size from 4096 → 64 reduces mean error by ~33% (0.0075 → 0.0050). The cost: 64× more scale factors to store and apply. In practice, group_size=64 is the sweet spot used by GPTQ, AWQ, and QLoRA — small enough to tame outliers, large enough that the per-group scale overhead is negligible (~2% extra storage).</p>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model — group quantization is local dynamic range.</strong> Imagine photographing a scene with both bright sky and dark shadow. A single global exposure either blows out the sky or crushes the shadows. <strong>High-dynamic-range (HDR) photography</strong> uses local exposure per region. Group quantization is HDR for weight matrices: each 64-weight region gets its own exposure (scale), so outliers in one region don't wash out the precision in another.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "nf4",
+   "title": "NF4 and QLoRA — 4-bit Quantization Done Right",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>The QLoRA paper (Dettmers et al., 2023) introduced <strong>NF4 (NormalFloat 4-bit)</strong>, a quantization data type designed specifically for LLM weights, which are approximately normally distributed. The key insight: instead of uniformly spacing the 16 levels, space them according to the quantiles of a normal distribution — denser near zero (where most weights are), sparser in the tails.</p>"
+    },
+    {
+     "type": "flow",
+     "html": "<div class=\"flow-diagram\">\n<div class=\"flow-accent\"><strong>Uniform 4-bit:</strong> 16 evenly spaced levels from −1 to +1. Wastes resolution in the tails where few weights live.</div>\n<div class=\"flow-accent\"><strong>NF4:</strong> 16 levels placed at the quantiles of a standard normal. Matches the actual weight distribution → lower error for the same bit budget.</div>\n<div class=\"flow-accent\"><strong>QLoRA = NF4 frozen base + LoRA adapters in bf16.</strong> The frozen model is 4-bit (tiny); only the LoRA matrices train at full precision. This is what fits a 7B fine-tune on a consumer GPU.</div>\n</div>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># NF4 (4-bit) memory math:</span>\nbits per weight = 4\nW_fp32.numel()*4/8/1e6 = 8.4 MB   <span class=\"cm\"># 12.5% of fp32</span>\n\n<span class=\"cm\"># So a 7B model in NF4:</span>\n7e9 params × 0.5 bytes = 3.5 GB   <span class=\"cm\"># fits in 4GB VRAM</span></code></pre>",
+     "source": "# NF4 (4-bit) memory math:\nbits per weight = 4\nW_fp32.numel()*4/8/1e6 = 8.4 MB   # 12.5% of fp32\n\n# So a 7B model in NF4:\n7e9 params × 0.5 bytes = 3.5 GB   # fits in 4GB VRAM"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Risks &amp; Edge Cases:</strong>\n<ul>\n<li><strong>Quantization is asymmetric in effect.</strong> Some layers (especially the LM head and embeddings) are more sensitive than others. Production recipes often keep these in higher precision (\"mixed precision quantization\").</li>\n<li><strong>Activation quantization is harder than weight quantization.</strong> Weights are static (known at load time); activations vary per input and have wilder distributions. Weight-only quantization (int4 weights, fp16 activations) is the current sweet spot — this is what GPTQ, AWQ, and GGUF q4_K_M use.</li>\n<li><strong>Hardware support matters.</strong> int4 math is only fast on specific hardware (Ampere+, Apple Silicon). On older GPUs, 4-bit weights are dequantized to fp16 for the actual matmul, which caps the speedup. The memory saving is real; the compute saving depends on the kernel.</li>\n<li><strong>Quantization-aware training (QAT) vs post-training quantization (PTQ).</strong> We've described PTQ (quantize after training). QAT simulates quantization during training so the model adapts to it — better accuracy but more work. Most LLM use is PTQ because retraining is expensive.</li>\n</ul>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>You now have the full efficiency toolkit. In the next lesson (0023: Mini-project — Train a Small Language Model), you'll put it all together:</h3>\n<ul>\n<li>Build a tiny GPT-style transformer from scratch in PyTorch</li>\n<li>Train it on a small text corpus to predict the next character</li>\n<li>Watch the loss drop and the generated text become coherent</li>\n<li>Generate real text from your trained model</li>\n</ul>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>The capstone:</strong> Lessons 0018–0022 gave you the parts — attention, tokens, the transformer architecture, fine-tuning, quantization. Lesson 0023 assembles a working language model end-to-end. It's tiny (a few thousand parameters) but it's the same architecture as GPT. After this lesson, \"how do LLMs work?\" stops being theoretical.\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Memory Math",
+   "question": "A 7-billion-parameter model stored in fp32 (4 bytes/param) takes 28 GB. Roughly how much memory does it take in 4-bit quantization (0.5 bytes/param)?",
+   "options": [
+    "14 GB (half)",
+    "7 GB (a quarter)",
+    "3.5 GB (an eighth) — small enough for a phone or consumer GPU",
+    "1.75 GB (a sixteenth)"
+   ],
+   "correct": 2,
+   "explain": "fp32 = 4 bytes/param → 7B × 4 = 28 GB. 4-bit = 0.5 bytes/param → 7B × 0.5 = 3.5 GB. That's an 8× reduction. This is why a 7B model in 4-bit fits on a 6GB consumer GPU (with room for activations/KV cache) — and why llama.cpp, Ollama, and LM Studio can run \"real\" LLMs on laptops. The fp32 → 4-bit jump is what democratized LLM inference.",
+   "explain_html": "\nfp32 = 4 bytes/param → 7B × 4 = 28 GB. 4-bit = 0.5 bytes/param → 7B × 0.5 = 3.5 GB. That's an 8× reduction. This is why a 7B model in 4-bit fits on a 6GB consumer GPU (with room for activations/KV cache) — and why llama.cpp, Ollama, and LM Studio can run \"real\" LLMs on laptops. The fp32 → 4-bit jump is what democratized LLM inference.\n"
+  },
+  {
+   "category": "Q2 — Absmax Scale",
+   "question": "In absmax int8 quantization, if a weight matrix has absmax = 5.30, what is the scale factor?",
+   "options": [
+    "5.30 (the absmax itself)",
+    "127 (the int8 max)",
+    "5.30 / 127 ≈ 0.0417 (so the full data range maps onto [−127, +127])",
+    "5.30 × 127 ≈ 673"
+   ],
+   "correct": 2,
+   "explain": "The scale maps the data range [-absmax, +absmax] onto int8's range [-127, +127]. So scale = absmax / 127 = 5.30/127 ≈ 0.0417. To quantize: q = round(W / scale). To dequantize: W_approx = q × scale. The scale is stored alongside the int8 weights as a single float. Worst-case error per weight = scale/2 = 0.0209, exactly what the code output showed.",
+   "explain_html": "\nThe scale maps the data range [-absmax, +absmax] onto int8's range [-127, +127]. So scale = absmax / 127 = 5.30/127 ≈ 0.0417. To quantize: q = round(W / scale). To dequantize: W_approx = q × scale. The scale is stored alongside the int8 weights as a single float. Worst-case error per weight = scale/2 = 0.0209, exactly what the code output showed.\n"
+  },
+  {
+   "category": "Q3 — The Outlier Problem",
+   "question": "Why does a single weight with an unusually large magnitude hurt absmax quantization for ALL the other weights?",
+   "options": [
+    "It doesn't — only the outlier itself is affected",
+    "The outlier inflates absmax, which inflates the scale, which stretches the int8 grid so far apart that all the normal weights snap to a tiny number of grid points — precision collapses for everyone",
+    "The outlier causes a numerical overflow",
+    "The outlier changes the softmax distribution"
+   ],
+   "correct": 1,
+   "explain": "With one outlier at 100 and the rest in [-1, 1], absmax=100, scale=100/127≈0.79. Now a normal weight of 0.5 quantizes to round(0.5/0.79)=round(0.63)=1, dequantizes to 0.79 — a 58% error! The grid step (0.79) is huge relative to the normal weights. This is why real LLMs (which have notorious outlier channels) suffer under per-tensor absmax, and why group quantization — giving each small group its own scale — was developed.",
+   "explain_html": "\nWith one outlier at 100 and the rest in [-1, 1], absmax=100, scale=100/127≈0.79. Now a normal weight of 0.5 quantizes to round(0.5/0.79)=round(0.63)=1, dequantizes to 0.79 — a 58% error! The grid step (0.79) is huge relative to the normal weights. This is why real LLMs (which have notorious outlier channels) suffer under per-tensor absmax, and why group quantization — giving each small group its own scale — was developed.\n"
+  },
+  {
+   "category": "Q4 — Group Quantization",
+   "question": "What is the main tradeoff when decreasing the group size in group quantization (e.g., from 4096 to 64)?",
+   "options": [
+    "Smaller groups always increase error",
+    "Smaller groups reduce error (outliers affect fewer weights) but require storing more scale factors, adding overhead",
+    "Smaller groups make the model faster but less accurate",
+    "Group size has no effect on error"
+   ],
+   "correct": 1,
+   "explain": "Each group has its own scale, so an outlier only inflates the grid within its own group. Smaller groups = more scales = more overhead (storage + dequant cost), but each group's grid fits its local data better. The code output showed group=64 cuts error by ~33% vs group=4096. Production recipes (GPTQ, AWQ, QLoRA) settle on group=64 as the sweet spot — error tames, overhead stays under ~2%.",
+   "explain_html": "\nEach group has its own scale, so an outlier only inflates the grid within its own group. Smaller groups = more scales = more overhead (storage + dequant cost), but each group's grid fits its local data better. The code output showed group=64 cuts error by ~33% vs group=4096. Production recipes (GPTQ, AWQ, QLoRA) settle on group=64 as the sweet spot — error tames, overhead stays under ~2%.\n"
+  },
+  {
+   "category": "Q5 — NF4 Design",
+   "question": "Why does NF4 (NormalFloat 4-bit) place its 16 levels at the quantiles of a normal distribution rather than uniformly?",
+   "options": [
+    "Uniform placement is mathematically impossible in 4 bits",
+    "To make the levels easier to compute",
+    "Because LLM weights are approximately normally distributed (most near zero, few in tails) — placing more levels near zero where most weights live gives lower error for the same bit budget",
+    "To match the int8 format"
+   ],
+   "correct": 2,
+   "explain": "LLM weights cluster near zero with Gaussian-style tails. Uniform 4-bit wastes half its levels in the sparse tails. NF4 places its 16 levels at normal-distribution quantiles: densely packed near zero (where most weights are), sparser in the tails (where few are). This \"distribution-aware\" grid captures more precision where it matters. NF4 + group quantization + LoRA = QLoRA, the recipe that lets you fine-tune a 7B model on a single consumer GPU.",
+   "explain_html": "\nLLM weights cluster near zero with Gaussian-style tails. Uniform 4-bit wastes half its levels in the sparse tails. NF4 places its 16 levels at normal-distribution quantiles: densely packed near zero (where most weights are), sparser in the tails (where few are). This \"distribution-aware\" grid captures more precision where it matters. NF4 + group quantization + LoRA = QLoRA, the recipe that lets you fine-tune a 7B model on a single consumer GPU.\n"
+  }
+ ],
+ "prev": 21,
+ "next": 23,
+ "repairs": [],
+ "file": "0022-quantization.html",
+ "heading": "📚 Module 21, Lesson 0022: Quantization — Making Models Smaller"
+}

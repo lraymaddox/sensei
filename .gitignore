@@ -1,0 +1,12 @@
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+.venv/
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+
+# Audio lessons copied from Google Drive by scripts/sync-drive-lessons.sh (about 1.5 GB).
+/drive-lessons/

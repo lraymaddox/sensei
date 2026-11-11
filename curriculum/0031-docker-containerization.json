@@ -1,0 +1,310 @@
+{
+ "title": "Docker Containerization",
+ "module": 29,
+ "number": 31,
+ "track": "Track 5: Software Architecture & Deployment",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>Your FastAPI app works on your machine. Will it work in production? Docker guarantees \"yes\" by packaging your code, dependencies, and OS into one portable unit. We'll build a real container for the FastAPI app from Lesson 0030, inspect its layers, and run it.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Before Docker, deploying software was like cooking a complex dish in someone else's kitchen — you'd arrive and discover they have a different stove, missing spices, the wrong oven. Docker is a <strong>microwave dinner</strong>: the food, the tray, the instructions, all sealed in one package that reheats identically in any kitchen. A container is your app + its entire environment, frozen into a single shippable artifact.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "why-docker",
+   "title": "Why Docker — The \"Works on My Machine\" Problem",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Problem Docker Solves</h3>\n<p>You built a FastAPI app locally with Python 3.11, FastAPI 0.128.8, and numpy 2.4.6. You deploy to a server that has Python 3.9, an older numpy, and a different SSL library. It crashes. Why? The <strong>environment</strong> differs. Docker eliminates this by shipping the environment with the code.</p>\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<p>Three terms you must distinguish:</p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Term</th><th>Analogy</th><th>What it is</th></tr>\n<tr><td><strong>Image</strong></td><td>A recipe</td><td>A read-only template with your code + dependencies + OS. Built from a Dockerfile.</td></tr>\n<tr><td><strong>Container</strong></td><td>A cooked dish</td><td>A running instance of an image. You can have many containers from one image.</td></tr>\n<tr><td><strong>Dockerfile</strong></td><td>The recipe card</td><td>A text file of instructions (<code>FROM</code>, <code>RUN</code>, <code>COPY</code>) that builds an image.</td></tr>\n</table>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> A <strong>container is not a virtual machine</strong>. A VM virtualizes the hardware — it runs a full guest OS (kernel and all), gigabytes of overhead per VM. A container virtualizes the <em>software</em> — it shares the host's kernel but isolates its processes, filesystem, and network. This makes containers 100× lighter than VMs: a container starts in milliseconds and uses megabytes, not gigabytes.\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> \"Container\" and \"VM\" are different solutions to isolation. Containers trade some isolation strength for massive efficiency. Because containers share the host kernel, a container built for Linux won't run natively on Windows (it runs in a Linux VM behind the scenes). For ML workloads, containers are the standard — every major ML framework ships official Docker images.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "dockerfile",
+   "title": "The Dockerfile — Line by Line",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>This is the exact Dockerfile we used to containerize the Lesson 0030 FastAPI app. Every line matters.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># Dockerfile — packages the FastAPI app from Lesson 0030</span>\n<span class=\"kw\">FROM</span> python:3.11-slim\n\n<span class=\"kw\">WORKDIR</span> /app\n\n<span class=\"kw\">COPY</span> requirements.txt .\n<span class=\"kw\">RUN</span> pip install --no-cache-dir -r requirements.txt\n\n<span class=\"kw\">COPY</span> model.py app_0030.py ./\n\n<span class=\"kw\">EXPOSE</span> 8130\n\n<span class=\"kw\">HEALTHCHECK</span> --interval=30s --timeout=3s --retries=3 \\\n  <span class=\"kw\">CMD</span> python -c <span class=\"str\">\"import urllib.request,sys; urllib.request.urlopen('http://localhost:8130/health'); sys.exit(0)\"</span> || exit 1\n\n<span class=\"kw\">CMD</span> [<span class=\"str\">\"python\"</span>, <span class=\"str\">\"-m\"</span>, <span class=\"str\">\"uvicorn\"</span>, <span class=\"str\">\"app_0030:app\"</span>, <span class=\"str\">\"--host\"</span>, <span class=\"str\">\"0.0.0.0\"</span>, <span class=\"str\">\"--port\"</span>, <span class=\"str\">\"8130\"</span>]</code></pre>",
+     "source": "# Dockerfile — packages the FastAPI app from Lesson 0030\nFROM python:3.11-slim\n\nWORKDIR /app\n\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\n\nCOPY model.py app_0030.py ./\n\nEXPOSE 8130\n\nHEALTHCHECK --interval=30s --timeout=3s --retries=3 \\\n  CMD python -c \"import urllib.request,sys; urllib.request.urlopen('http://localhost:8130/health'); sys.exit(0)\" || exit 1\n\nCMD [\"python\", \"-m\", \"uvicorn\", \"app_0030:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8130\"]"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>What Each Line Does</h3>\n<ol>\n<li><strong><code>FROM python:3.11-slim</code></strong> — Start from an official Python image. <code>slim</code> is a smaller variant (no build tools, ~50MB vs ~350MB for <code>full</code>). This is your base layer.</li>\n<li><strong><code>WORKDIR /app</code></strong> — Set the working directory inside the container. Subsequent commands run here. Like <code>cd /app</code> but persists.</li>\n<li><strong><code>COPY requirements.txt .</code></strong> — Copy <em>only</em> the requirements file first. Not the code. (Why? See the layers section — this is the caching trick.)</li>\n<li><strong><code>RUN pip install ...</code></strong> — Install dependencies <em>inside</em> the image. <code>--no-cache-dir</code> keeps the image small (no pip download cache).</li>\n<li><strong><code>COPY model.py app_0030.py ./</code></strong> — NOW copy the application code. This happens after pip install deliberately.</li>\n<li><strong><code>EXPOSE 8130</code></strong> — Documentation: \"this container listens on port 8130.\" It doesn't actually publish the port — that happens at <code>docker run</code> with <code>-p</code>.</li>\n<li><strong><code>HEALTHCHECK</code></strong> — Tell Docker how to check if the container is healthy. Every 30s, run the Python one-liner; if it fails 3 times, mark unhealthy.</li>\n<li><strong><code>CMD [...)</code></strong> — The default command when the container starts. This launches uvicorn. JSON array form (exec form) is preferred — it sends signals correctly.</li>\n</ol>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight — why COPY requirements before COPY code:</strong> Docker builds images in <strong>layers</strong>. Each instruction creates a layer. If a layer's inputs haven't changed, Docker reuses the cached layer instead of rebuilding. Dependencies (<code>requirements.txt</code>) change rarely; code (<code>app_0030.py</code>) changes constantly. By copying requirements first and running pip install, that heavy layer (downloading numpy, torch, etc.) is cached. When you edit your code, only the lightweight code-copy layer rebuilds — the pip install layer is reused. <strong>This turns a 5-minute rebuild into a 2-second rebuild.</strong>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Think of the Dockerfile as a <strong>recipe</strong> and each instruction as a <strong>step</strong>. Steps execute top-to-bottom. Order from least-often-changing (base image, system packages) to most-often-changing (your source code). Put the volatile stuff last so the stable layers above stay cached.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "build",
+   "title": "Building and Running — Real Output",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>We actually built this image and ran the container. Here's the real terminal output:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># Build the image (tag it sensei-demo:lesson0031)</span>\n$ docker build -t sensei-demo:lesson0031 .\n\n<span class=\"cm\"># Build output (truncated — shows the key steps):</span>\n<span class=\"cm\">#9 [4/5] RUN pip install --no-cache-dir -r requirements.txt</span>\n<span class=\"cm\">#9 3.737    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 65.5/65.5 kB 4.8 MB/s</span>\n<span class=\"cm\">#9 5.299 Successfully installed annotated-doc-0.0.4 annotated-types-0.8.0 anyio-4.14.2</span>\n<span class=\"cm\">#9          click-8.4.2 fastapi-0.128.8 h11-0.16.0 idna-3.18 numpy-2.4.6</span>\n<span class=\"cm\">#9          pydantic-2.13.4 pydantic-core-2.46.4 starlette-0.52.1 uvicorn-0.39.0</span>\n<span class=\"cm\">#10 [5/5] COPY model.py app_0030.py ./</span>\n<span class=\"cm\">#11 naming to docker.io/library/sensei-demo:lesson0031 done</span>\n<span class=\"cm\">#11 unpacking to image ... done</span></code></pre>",
+     "source": "# Build the image (tag it sensei-demo:lesson0031)\n$ docker build -t sensei-demo:lesson0031 .\n\n# Build output (truncated — shows the key steps):\n#9 [4/5] RUN pip install --no-cache-dir -r requirements.txt\n#9 3.737    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 65.5/65.5 kB 4.8 MB/s\n#9 5.299 Successfully installed annotated-doc-0.0.4 annotated-types-0.8.0 anyio-4.14.2\n#9          click-8.4.2 fastapi-0.128.8 h11-0.16.0 idna-3.18 numpy-2.4.6\n#9          pydantic-2.13.4 pydantic-core-2.46.4 starlette-0.52.1 uvicorn-0.39.0\n#10 [5/5] COPY model.py app_0030.py ./\n#11 naming to docker.io/library/sensei-demo:lesson0031 done\n#11 unpacking to image ... done"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># Run the container: -d (detached), --rm (auto-remove on stop), -p 8230:8130 (port map)</span>\n$ docker run --rm -d --name sensei-demo -p 8230:8130 sensei-demo:lesson0031</code></pre>",
+     "source": "# Run the container: -d (detached), --rm (auto-remove on stop), -p 8230:8130 (port map)\n$ docker run --rm -d --name sensei-demo -p 8230:8130 sensei-demo:lesson0031"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output — verifying the container is running and healthy:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">$ docker ps --filter name=sensei-demo --format \"{{.Names}} | {{.Status}} | {{.Ports}}\"\nsensei-demo | Up 16 seconds (health: starting) | 0.0.0.0:8230-&gt;8130/tcp, [::]:8230-&gt;8130/tcp</span></pre>",
+     "source": "$ docker ps --filter name=sensei-demo --format \"{{.Names}} | {{.Status}} | {{.Ports}}\"\nsensei-demo | Up 16 seconds (health: starting) | 0.0.0.0:8230->8130/tcp, [::]:8230->8130/tcp"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output — hitting the containerized app from the host:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">$ curl -s http://127.0.0.1:8230/health\n{\"status\":\"ok\"}\n[HTTP 200]\n\n$ curl -s -X POST http://127.0.0.1:8230/predict \\\n    -H \"Content-Type: application/json\" -d '{\"text\":\"good\"}'\n{\"label\":\"positive\",\"score\":1,\"tokens\":1}\n[HTTP 200]</span></pre>",
+     "source": "$ curl -s http://127.0.0.1:8230/health\n{\"status\":\"ok\"}\n[HTTP 200]\n\n$ curl -s -X POST http://127.0.0.1:8230/predict \\\n    -H \"Content-Type: application/json\" -d '{\"text\":\"good\"}'\n{\"label\":\"positive\",\"score\":1,\"tokens\":1}\n[HTTP 200]"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>What Just Happened?</h3>\n<p>The FastAPI app — same code from Lesson 0030 — is now running <em>inside an isolated container</em>. The host's port 8230 is forwarded to the container's port 8130 (<code>-p 8230:8130</code>). The curl command hits the host, Docker forwards it into the container, uvicorn responds, and Docker forwards the response back out. The host machine doesn't need Python 3.11 or FastAPI installed — everything lives in the container.</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Risks &amp; Edge Cases:</strong>\n<ul>\n<li><strong>Port conflicts</strong>: If port 8230 is already in use, <code>docker run</code> fails. Use <code>-p 8231:8130</code> to map a different host port.</li>\n<li><strong><code>0.0.0.0</code> vs <code>127.0.0.1</code></strong>: Inside the Dockerfile CMD, <code>--host 0.0.0.0</code> binds to all interfaces. If you used <code>127.0.0.1</code> (localhost), the app would only listen <em>inside the container</em> — port forwarding from the host wouldn't reach it. Always use <code>0.0.0.0</code> in containers.</li>\n<li><strong>Forgetting <code>-d</code></strong>: Without <code>-d</code> (detached), the container runs in the foreground and you lose your terminal. Ctrl+C stops it.</li>\n</ul>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "layers",
+   "title": "Layers — The Caching Trick",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>A Docker image is a stack of read-only <strong>layers</strong>. Each Dockerfile instruction adds one. Let's inspect the real layers of our image:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># Show the build history (layers) of our image</span>\n$ docker history sensei-demo:lesson0031 --format <span class=\"str\">\"{{.Size}}\\t{{.CreatedBy}}\"</span> | head -6</code></pre>",
+     "source": "# Show the build history (layers) of our image\n$ docker history sensei-demo:lesson0031 --format \"{{.Size}}\\t{{.CreatedBy}}\" | head -6"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">0B       CMD [\"python\" \"-m\" \"uvicorn\" \"app_0030:app\" …]\n0B       HEALTHCHECK {Test:[CMD-SHELL python -c \"impo…\n0B       EXPOSE 8130\n16.4kB   COPY model.py app_0030.py ./          # buildkit\n103MB    RUN pip install --no-cache-dir -r…      # buildkit\n12.3kB   COPY requirements.txt .                 # buildkit</span></pre>",
+     "source": "0B       CMD [\"python\" \"-m\" \"uvicorn\" \"app_0030:app\" …]\n0B       HEALTHCHECK {Test:[CMD-SHELL python -c \"impo…\n0B       EXPOSE 8130\n16.4kB   COPY model.py app_0030.py ./          # buildkit\n103MB    RUN pip install --no-cache-dir -r…      # buildkit\n12.3kB   COPY requirements.txt .                 # buildkit"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Each layer is a <strong>transparent sheet</strong> stacked on top of the previous one. The bottom layer (base image: Python + OS) is the biggest. Each <code>COPY</code> and <code>RUN</code> adds a new sheet on top. When you run a container, Docker stacks all the sheets and adds a final writable layer on top (where your running app writes temp files). The <strong>103MB pip install layer</strong> is the heaviest — it contains numpy, FastAPI, and all transitive dependencies. That layer is cached; it only rebuilds if <code>requirements.txt</code> changes.\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Rebuild Speedup in Practice</h3>\n<p>Notice the layer order: <code>COPY requirements.txt</code> (12.3kB) comes <em>before</em> <code>RUN pip install</code> (103MB), which comes before <code>COPY model.py app_0030.py</code> (16.4kB). When you change <code>app_0030.py</code> and rebuild:</p>\n<ol>\n<li>Layers 1–4 (base image through pip install) are <strong>cache hits</strong> — reused instantly.</li>\n<li>Only layer 5 (<code>COPY model.py app_0030.py</code>) rebuilds — milliseconds.</li>\n</ol>\n<p>Rebuild time: ~2 seconds instead of ~5 minutes. <strong>This is why Dockerfile instruction order is a performance feature, not just style.</strong></p>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "image-size",
+   "title": "Image Size — The Optimization Math",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>ML images are big. A PyTorch + CUDA image can be 8GB. Size matters: build time, push/pull time, storage cost, cold-start time. Let's measure our real image.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># Get the image size</span>\n$ docker image inspect sensei-demo:lesson0031 --format <span class=\"str\">'{{.Size}}'</span></code></pre>",
+     "source": "# Get the image size\n$ docker image inspect sensei-demo:lesson0031 --format '{{.Size}}'"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">75555487   # bytes</span></pre>",
+     "source": "75555487   # bytes"
+    },
+    {
+     "type": "text",
+     "html": "<h3>5-Step Math Protocol: Converting and Decomposing Image Size</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Step 1 — Symbol table:</strong></p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Meaning</th></tr>\n<tr><td><em>S</em></td><td>total image size in bytes</td></tr>\n<tr><td><em>S</em><sub>MB</sub></td><td>image size in megabytes</td></tr>\n<tr><td><em>L</em><sub><em>i</em></sub></td><td>size of layer <em>i</em></td></tr>\n<tr><td><em>n</em></td><td>number of layers</td></tr>\n</table>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Step 2 — Plain-English formula:</strong> Image size in MB = total bytes ÷ 1,048,576 (bytes per MiB). Total bytes = sum of all layer sizes.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Step 3 — Step-by-step derivation:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># Convert bytes to MiB (1 MiB = 1024 × 1024 = 1,048,576 bytes)</span>\nS_MB = S / 1048576\n\n<span class=\"cm\"># Our image</span>\nS_MB = 75555487 / 1048576</code></pre>",
+     "source": "# Convert bytes to MiB (1 MiB = 1024 × 1024 = 1,048,576 bytes)\nS_MB = S / 1048576\n\n# Our image\nS_MB = 75555487 / 1048576"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Step 4 — Numerical example:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">75555487 / 1048576 = 72.05 MiB\n\nLayer decomposition (from docker history):\n  Base image (python:3.11-slim):  ~150 MB  (not shown; inherited)\n  RUN pip install:                 103 MB   ← the heavy layer\n  COPY requirements.txt:           12.3 kB\n  COPY model.py app_0030.py:       16.4 kB\n  CMD / HEALTHCHECK / EXPOSE:      0 B     (metadata only)\n\nThe 103 MB pip layer dominates. The code itself is 28 kB — negligible.</span></pre>",
+     "source": "75555487 / 1048576 = 72.05 MiB\n\nLayer decomposition (from docker history):\n  Base image (python:3.11-slim):  ~150 MB  (not shown; inherited)\n  RUN pip install:                 103 MB   ← the heavy layer\n  COPY requirements.txt:           12.3 kB\n  COPY model.py app_0030.py:       16.4 kB\n  CMD / HEALTHCHECK / EXPOSE:      0 B     (metadata only)\n\nThe 103 MB pip layer dominates. The code itself is 28 kB — negligible."
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Step 5 — One-line intuition:</strong> <em>Dependencies dominate; code is noise.</em> A 1000-line Python app and a 10-line one produce nearly identical image sizes because the framework (FastAPI + numpy + uvicorn) is 99.99% of the bytes. Optimize dependencies, not code.</p>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight — multi-stage builds:</strong> For ML, the build stage needs compilers (to build wheels); the runtime doesn't. A <strong>multi-stage build</strong> uses one image to compile, then copies only the results into a smaller runtime image:\n<pre><code><span class=\"kw\">FROM</span> python:3.11 <span class=\"kw\">AS</span> builder\n<span class=\"kw\">RUN</span> pip install torch numpy  <span class=\"cm\"># heavy, with build tools</span>\n<span class=\"kw\">FROM</span> python:3.11-slim       <span class=\"cm\"># tiny runtime image</span>\n<span class=\"kw\">COPY</span> --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages</code></pre>\nThis can shrink a 4GB image to 1GB by leaving the compilers behind.\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> A Docker image is like an <strong>onion</strong> — layers wrapped around layers. The outer layers (your code) are thin; the inner layers (OS + frameworks) are thick. When you pull an image, Docker downloads layers; if you already have a layer (e.g., the same <code>python:3.11-slim</code> base), it's reused. This is why 10 Python apps sharing a base image don't cost 10× the storage — they share the inner layers.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Your app is now containerized and portable. Next (Message Queues), you'll:</h3>\n<ul>\n<li>Handle long-running tasks (embeddings, batch inference) without blocking API responses</li>\n<li>Build a producer/worker pattern — the backbone of async task processing</li>\n<li>See real concurrency: 6 tasks in 1.27s vs 1.40s serial</li>\n<li>Understand why queues decouple producers from consumers</li>\n</ul>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> A container is a sealed package — great for deployment, but it runs one process. When that process gets a slow request (e.g., \"generate embeddings for 10,000 documents\"), the user waits. A <strong>message queue</strong> is the mailbox: the API accepts the job, drops it in the queue, and returns immediately (\"job queued, ID: abc123\"). A background worker picks it up later. Next lesson.\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Dockerfile Order",
+   "question": "Why does the Dockerfile copy requirements.txt and run pip install BEFORE copying the application code?",
+   "options": [
+    "It's required by the Dockerfile syntax checker",
+    "So the heavy pip-install layer is cached and only rebuilds when dependencies change, not when code changes",
+    "Because pip can't run after files are copied",
+    "To make the image smaller"
+   ],
+   "correct": 1,
+   "explain": "Docker caches layers. If requirements.txt hasn't changed, the RUN pip install layer (103MB, the heaviest layer) is reused. If you copied code first, every code change would invalidate all subsequent layers including pip install — turning a 2-second rebuild into a 5-minute one. Order from least-changing to most-changing.",
+   "explain_html": "\nDocker caches layers. If <code>requirements.txt</code> hasn't changed, the <code>RUN pip install</code> layer (103MB, the heaviest layer) is reused. If you copied code first, every code change would invalidate all subsequent layers including pip install — turning a 2-second rebuild into a 5-minute one. Order from least-changing to most-changing.\n"
+  },
+  {
+   "category": "Q2 — Container vs VM",
+   "question": "What's the key difference between a Docker container and a virtual machine?",
+   "options": [
+    "Containers provide stronger isolation than VMs",
+    "Containers share the host kernel; VMs run a full guest OS with their own kernel",
+    "Containers can only run Python; VMs can run any language",
+    "There's no real difference — they're synonyms"
+   ],
+   "correct": 1,
+   "explain": "A VM virtualizes hardware — it boots a complete guest operating system (kernel + userspace), typically gigabytes of overhead. A container virtualizes software — it shares the host's kernel but isolates processes, filesystem, and network via Linux features (namespaces, cgroups). Containers are 100× lighter (MB not GB, ms not seconds to start) but provide weaker isolation (a container escape affects the host kernel).",
+   "explain_html": "\nA VM virtualizes hardware — it boots a complete guest operating system (kernel + userspace), typically gigabytes of overhead. A container virtualizes software — it shares the host's kernel but isolates processes, filesystem, and network via Linux features (namespaces, cgroups). Containers are 100× lighter (MB not GB, ms not seconds to start) but provide weaker isolation (a container escape affects the host kernel).\n"
+  },
+  {
+   "category": "Q3 — Port Binding",
+   "question": "In docker run -p 8230:8130 sensei-demo, what do the two port numbers mean?",
+   "options": [
+    "8230 is the container port, 8130 is the host port",
+    "8230 is the host port, 8130 is the container port — host:8230 forwards to container:8130",
+    "Both must be the same or it won't work",
+    "8230 is for HTTP, 8130 is for HTTPS"
+   ],
+   "correct": 1,
+   "explain": "The format is -p HOST_PORT:CONTAINER_PORT. The host listens on 8230 and forwards traffic into the container's port 8130 (where uvicorn is listening). They don't need to match. This lets you run multiple containers of the same app on different host ports (-p 8001:8130, -p 8002:8130) — the container port is always 8130, but each is reached via a unique host port.",
+   "explain_html": "\nThe format is <code>-p HOST_PORT:CONTAINER_PORT</code>. The host listens on 8230 and forwards traffic into the container's port 8130 (where uvicorn is listening). They don't need to match. This lets you run multiple containers of the same app on different host ports (<code>-p 8001:8130</code>, <code>-p 8002:8130</code>) — the container port is always 8130, but each is reached via a unique host port.\n"
+  },
+  {
+   "category": "Q4 — Image Size",
+   "question": "Your Docker image is 800MB. Your application source code is 50KB. What dominates the image size?",
+   "options": [
+    "The source code (50KB rounds up to a large layer)",
+    "The base image and dependencies (FastAPI, numpy, etc.) — your code is negligible",
+    "The Docker daemon overhead",
+    "The HEALTHCHECK instruction adds hundreds of MB"
+   ],
+   "correct": 1,
+   "explain": "Dependencies dominate. Our real image was 72 MiB, of which 103 MB was the pip-install layer (numpy + FastAPI + uvicorn + transitive deps). The actual source code (model.py + app_0030.py) was 16.4 kilobytes — 0.0002% of the image. To shrink images, optimize dependencies (multi-stage builds, slim base images, --no-cache-dir), not your code.",
+   "explain_html": "\nDependencies dominate. Our real image was 72 MiB, of which 103 MB was the pip-install layer (numpy + FastAPI + uvicorn + transitive deps). The actual source code (<code>model.py</code> + <code>app_0030.py</code>) was 16.4 <em>kilobytes</em> — 0.0002% of the image. To shrink images, optimize dependencies (multi-stage builds, slim base images, <code>--no-cache-dir</code>), not your code.\n"
+  },
+  {
+   "category": "Q5 — Host Binding",
+   "question": "Inside your Dockerfile, the CMD uses --host 0.0.0.0 instead of --host 127.0.0.1. Why does this matter?",
+   "options": [
+    "It doesn't matter — they're equivalent inside a container",
+    "0.0.0.0 is more secure",
+    "127.0.0.1 only listens inside the container; port forwarding from the host couldn't reach it. 0.0.0.0 binds to all interfaces so Docker can forward traffic in.",
+    "0.0.0.0 is required by uvicorn's license"
+   ],
+   "correct": 2,
+   "explain": "127.0.0.1 (localhost) means \"only accept connections from this machine.\" Inside a container, \"this machine\" is the container itself — so Docker's port-forwarded traffic (coming from the host) would be rejected. 0.0.0.0 means \"accept connections on all network interfaces,\" including the virtual interface Docker uses. This is the #1 \"my containerized app won't respond\" mistake.",
+   "explain_html": "\n<code>127.0.0.1</code> (localhost) means \"only accept connections from this machine.\" Inside a container, \"this machine\" is the container itself — so Docker's port-forwarded traffic (coming from the host) would be rejected. <code>0.0.0.0</code> means \"accept connections on all network interfaces,\" including the virtual interface Docker uses. This is the #1 \"my containerized app won't respond\" mistake.\n"
+  }
+ ],
+ "prev": 30,
+ "next": 32,
+ "repairs": [],
+ "file": "0031-docker-containerization.html",
+ "heading": "📦 Module 29, Lesson 0031: Docker Containerization"
+}

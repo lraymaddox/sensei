@@ -1,0 +1,1167 @@
+[
+ {
+  "number": 1,
+  "file": "0001-python-crash-course.html",
+  "title": "Python Crash Course",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1853 words in the original, 1853 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "11 in the original, 11 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 5/5, mental_model 5/5, warning 5/5, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons none"
+   }
+  ]
+ },
+ {
+  "number": 2,
+  "file": "0002-numpy-arrays-vectors.html",
+  "title": "NumPy Arrays & Vectors",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1920 words in the original, 1920 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "14 in the original, 14 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 4/4, mental_model 5/5, warning 3/3, flow 0/0, symbol_table 0/0"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons none"
+   }
+  ]
+ },
+ {
+  "number": 3,
+  "file": "0003-linear-algebra-vectors-matrices.html",
+  "title": "Linear Algebra — Vectors & Matrices",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2093 words in the original, 2093 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "14 in the original, 14 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 3/3, mental_model 4/4, warning 2/2, flow 0/0, symbol_table 2/2"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons none"
+   }
+  ]
+ },
+ {
+  "number": 4,
+  "file": "0004-calculus-derivatives-gradients.html",
+  "title": "Calculus — Derivatives & Gradients",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1950 words in the original, 1950 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "10 in the original, 10 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 3/3, mental_model 3/3, warning 2/2, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons none"
+   }
+  ]
+ },
+ {
+  "number": 5,
+  "file": "0005-probability-distributions.html",
+  "title": "Probability & Distributions",
+  "quiz": 5,
+  "repairs": [
+   "<sigma)*100:.2f}% (theory: 68.27%)'</span>"
+  ],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1978 words in the original, 1978 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "17 in the original, 17 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 3/3, mental_model 3/3, warning 3/3, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons none"
+   }
+  ]
+ },
+ {
+  "number": 6,
+  "file": "0006-optimization-gradient-descent.html",
+  "title": "Optimization — Gradient Descent",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1996 words in the original, 1996 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "10 in the original, 10 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 4/4, mental_model 5/5, warning 2/2, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons none"
+   }
+  ]
+ },
+ {
+  "number": 7,
+  "file": "0007-neuron-forward-pass.html",
+  "title": "The Neuron Forward Pass",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1267 words in the original, 1267 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "6 in the original, 6 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 2/2, mental_model 3/3, warning 3/3, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [6, 8]"
+   }
+  ]
+ },
+ {
+  "number": 8,
+  "file": "0008-backpropagation-chain-rule.html",
+  "title": "Backpropagation — The Chain Rule in Practice",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1417 words in the original, 1417 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "6 in the original, 6 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 5/5, mental_model 3/3, warning 1/1, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [7, 9]"
+   }
+  ]
+ },
+ {
+  "number": 9,
+  "file": "0009-training-loop-loss-accuracy.html",
+  "title": "The Training Loop — Loss, Accuracy, Generalization",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1352 words in the original, 1352 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "2 in the original, 2 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 4/4, mental_model 3/3, warning 2/2, flow 0/0, symbol_table 2/2"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [8, 10]"
+   }
+  ]
+ },
+ {
+  "number": 10,
+  "file": "0010-mini-project-digit-classifier.html",
+  "title": "Mini-Project — Digit Classifier From Scratch",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1612 words in the original, 1612 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "4 in the original, 4 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 6/6, mental_model 2/2, warning 1/1, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [9, 11]"
+   }
+  ]
+ },
+ {
+  "number": 11,
+  "file": "0011-pytorch-tensors-autograd.html",
+  "title": "PyTorch Tensors & Autograd",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2026 words in the original, 2026 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "18 in the original, 18 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 4/4, mental_model 5/5, warning 5/5, flow 0/0, symbol_table 2/2"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [12]"
+   }
+  ]
+ },
+ {
+  "number": 12,
+  "file": "0012-nn-module-layers-parameters.html",
+  "title": "nn.Module, Layers & Parameters",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1900 words in the original, 1900 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "21 in the original, 21 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 4/4, mental_model 5/5, warning 3/3, flow 0/0, symbol_table 2/2"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [11, 13]"
+   }
+  ]
+ },
+ {
+  "number": 13,
+  "file": "0013-datasets-dataloaders.html",
+  "title": "Datasets & DataLoaders",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1961 words in the original, 1961 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "16 in the original, 16 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 4/4, mental_model 5/5, warning 5/5, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [12, 14]"
+   }
+  ]
+ },
+ {
+  "number": 14,
+  "file": "0014-loss-functions-optimizers.html",
+  "title": "Loss Functions & Optimizers",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2512 words in the original, 2512 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "23 in the original, 23 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 2/2, mental_model 6/6, warning 4/4, flow 0/0, symbol_table 5/5"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [13, 15]"
+   }
+  ]
+ },
+ {
+  "number": 15,
+  "file": "0015-pytorch-training-loop.html",
+  "title": "The PyTorch Training Loop",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2146 words in the original, 2146 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "11 in the original, 11 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 3/3, mental_model 5/5, warning 4/4, flow 0/0, symbol_table 2/2"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [14, 16]"
+   }
+  ]
+ },
+ {
+  "number": 16,
+  "file": "0016-from-scratch-vs-pytorch.html",
+  "title": "From Scratch vs PyTorch — Side by Side",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "926 words in the original, 926 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "3 in the original, 3 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 3/3, mental_model 1/1, warning 2/2, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [15, 17]"
+   }
+  ]
+ },
+ {
+  "number": 17,
+  "file": "0017-mini-project-pytorch-digit-classifier.html",
+  "title": "Mini-Project — PyTorch Digit Classifier",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "862 words in the original, 862 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "5 in the original, 5 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 1/1, mental_model 2/2, warning 1/1, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [16, 18]"
+   }
+  ]
+ },
+ {
+  "number": 18,
+  "file": "0018-attention-mechanism.html",
+  "title": "The Attention Mechanism",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2502 words in the original, 2502 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "7 in the original, 7 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 7/7, mental_model 5/5, warning 4/4, flow 0/0, symbol_table 2/2"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [19]"
+   }
+  ]
+ },
+ {
+  "number": 19,
+  "file": "0019-tokenization-bpe.html",
+  "title": "Tokenization — Byte-Pair Encoding (BPE)",
+  "quiz": 5,
+  "repairs": [
+   "</w>",
+   "</w>",
+   "</w>",
+   "</w>",
+   "</w>",
+   "</w>"
+  ],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2680 words in the original, 2680 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "6 in the original, 6 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 7/7, mental_model 5/5, warning 4/4, flow 1/1, symbol_table 3/3"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [18, 20]"
+   }
+  ]
+ },
+ {
+  "number": 20,
+  "file": "0020-transformer-architecture.html",
+  "title": "Transformer Architecture",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2767 words in the original, 2767 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "5 in the original, 5 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 6/6, mental_model 5/5, warning 5/5, flow 2/2, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [19, 21]"
+   }
+  ]
+ },
+ {
+  "number": 21,
+  "file": "0021-finetuning-transfer-lora.html",
+  "title": "Fine-tuning, Transfer Learning & LoRA",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2906 words in the original, 2906 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "5 in the original, 5 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 6/6, mental_model 5/5, warning 5/5, flow 2/2, symbol_table 2/2"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [20, 22]"
+   }
+  ]
+ },
+ {
+  "number": 22,
+  "file": "0022-quantization.html",
+  "title": "Quantization — Making Models Smaller",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2752 words in the original, 2752 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "7 in the original, 7 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 4/4, mental_model 4/4, warning 5/5, flow 2/2, symbol_table 3/3"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [21, 23]"
+   }
+  ]
+ },
+ {
+  "number": 23,
+  "file": "0023-mini-project-small-language-model.html",
+  "title": "Mini-Project — Train a Small Language Model",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1244 words in the original, 1244 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "7 in the original, 7 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 2/2, mental_model 3/3, warning 1/1, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [22, 24]"
+   }
+  ]
+ },
+ {
+  "number": 24,
+  "file": "0024-embeddings.html",
+  "title": "Embeddings — Turning Meaning Into Vectors",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2275 words in the original, 2275 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "16 in the original, 16 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 7/7, mental_model 5/5, warning 4/4, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [25]"
+   }
+  ]
+ },
+ {
+  "number": 25,
+  "file": "0025-vector-databases.html",
+  "title": "Vector Databases — Similarity Search at Scale",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2110 words in the original, 2110 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "11 in the original, 11 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 5/5, mental_model 5/5, warning 4/4, flow 0/0, symbol_table 0/0"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [24, 26]"
+   }
+  ]
+ },
+ {
+  "number": 26,
+  "file": "0026-retrieval-chunking-reranking.html",
+  "title": "Retrieval — Chunking, Reranking, Hybrid Search",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2663 words in the original, 2663 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "14 in the original, 14 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 6/6, mental_model 5/5, warning 4/4, flow 0/0, symbol_table 2/2"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [25, 27]"
+   }
+  ]
+ },
+ {
+  "number": 27,
+  "file": "0027-prompt-engineering-structured-output.html",
+  "title": "Prompt Engineering — Structured Output",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2175 words in the original, 2175 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "14 in the original, 14 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 8/8, mental_model 4/4, warning 4/4, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [26, 28]"
+   }
+  ]
+ },
+ {
+  "number": 28,
+  "file": "0028-evaluation-ragas.html",
+  "title": "Evaluation — How Good Is Your RAG System?",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2375 words in the original, 2375 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "13 in the original, 13 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 6/6, mental_model 5/5, warning 5/5, flow 0/0, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [27, 29]"
+   }
+  ]
+ },
+ {
+  "number": 29,
+  "file": "0029-mini-project-rag-system.html",
+  "title": "Mini-Project — Build a RAG System",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1247 words in the original, 1247 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "4 in the original, 4 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 3/3, mental_model 1/1, warning 1/1, flow 1/1, symbol_table 1/1"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [28, 30]"
+   }
+  ]
+ },
+ {
+  "number": 30,
+  "file": "0030-api-design-fastapi.html",
+  "title": "API Design with FastAPI",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2623 words in the original, 2623 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "12 in the original, 12 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 5/5, mental_model 5/5, warning 5/5, flow 0/0, symbol_table 2/2"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [31]"
+   }
+  ]
+ },
+ {
+  "number": 31,
+  "file": "0031-docker-containerization.html",
+  "title": "Docker Containerization",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2393 words in the original, 2393 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "12 in the original, 12 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 5/5, mental_model 6/6, warning 4/4, flow 0/0, symbol_table 2/2"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [30, 32]"
+   }
+  ]
+ },
+ {
+  "number": 32,
+  "file": "0032-message-queues-async-tasks.html",
+  "title": "Message Queues & Async Tasks",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2682 words in the original, 2682 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "7 in the original, 7 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 4/4, mental_model 5/5, warning 4/4, flow 1/1, symbol_table 3/3"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [31, 33]"
+   }
+  ]
+ },
+ {
+  "number": 33,
+  "file": "0033-monitoring-observability.html",
+  "title": "Monitoring & Observability",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "2514 words in the original, 2514 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "8 in the original, 8 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 6/6, mental_model 5/5, warning 4/4, flow 1/1, symbol_table 4/4"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [32, 34]"
+   }
+  ]
+ },
+ {
+  "number": 34,
+  "file": "0034-mini-project-deploy-rag-api.html",
+  "title": "Mini-Project — Deploy RAG as a Production API",
+  "quiz": 5,
+  "repairs": [],
+  "checks": [
+   {
+    "name": "Visible text carried over",
+    "passed": true,
+    "evidence": "1366 words in the original, 1366 converted"
+   },
+   {
+    "name": "Code blocks carried over character for character",
+    "passed": true,
+    "evidence": "6 in the original, 6 converted"
+   },
+   {
+    "name": "Quiz questions carried over with their correct answer and explanation",
+    "passed": true,
+    "evidence": "5 in the original, 5 complete after conversion"
+   },
+   {
+    "name": "Mental models, warning boxes, concept cards and symbol tables keep their type",
+    "passed": true,
+    "evidence": "concept 4/4, mental_model 2/2, warning 0/0, flow 1/1, symbol_table 0/0"
+   },
+   {
+    "name": "Previous / next links resolve inside the app",
+    "passed": true,
+    "evidence": "links to lessons [33]"
+   }
+  ]
+ }
+]

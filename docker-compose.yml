@@ -1,0 +1,67 @@
+services:
+  app:
+    build: .
+    ports:
+      # Published on every interface, so other devices on the LAN can reach it.
+      # 8000 (Honcho) and 8080 (token dashboard) are already used on this machine.
+      - "${SENSEI_PORT:-3100}:8000"
+    environment:
+      DATABASE_URL: postgresql://lesson:lesson@db:5432/lesson
+      DATA_DIR: /data
+      SANDBOX_URL: http://sandbox:8100
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - lesson-data:/data
+      # Learning records are also written here as markdown, so the repo keeps them.
+      - ./learning-records:/srv/learning-records
+      # Audio lessons copied from Google Drive by scripts/sync-drive-lessons.sh.
+      - ./drive-lessons:/srv/drive-lessons:ro
+    networks: [default, sandbox]
+    depends_on:
+      db:
+        condition: service_healthy
+      sandbox:
+        condition: service_started
+    restart: unless-stopped
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: lesson
+      POSTGRES_PASSWORD: lesson
+      POSTGRES_DB: lesson
+    volumes:
+      - lesson-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lesson -d lesson"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  # Runs lesson code. It sits on an internal-only network, so it has no route
+  # to the internet or to the database; only the app can reach it.
+  sandbox:
+    build:
+      context: ./sandbox
+      args:
+        WITH_TORCH: ${SANDBOX_WITH_TORCH:-1}
+    environment:
+      RUN_TIMEOUT_S: "60"
+      RUN_MEMORY_MB: "1024"
+    networks: [sandbox]
+    read_only: true
+    tmpfs:
+      - /scratch:size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    pids_limit: 256
+    cpus: 2
+    restart: unless-stopped
+networks:
+  sandbox:
+    internal: true
+volumes:
+  lesson-data:
+  lesson-db:

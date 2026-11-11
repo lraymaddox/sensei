@@ -1,0 +1,355 @@
+{
+ "title": "Embeddings — Turning Meaning Into Vectors",
+ "module": null,
+ "number": 24,
+ "track": "Track 4: AI Engineering",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>An embedding is a learned dense vector that places items with similar meaning close together in space. This is the atom of every modern AI system — search, retrieval, recommendation, RAG.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> An embedding is a <strong>coordinate for meaning</strong>. Just like GPS coordinates (latitude, longitude) put nearby cities close together on a map, an embedding vector puts semantically nearby concepts close together in a high-dimensional space. \"Cat\" and \"dog\" live near each other; \"cat\" and \"carburetor\" live far apart. Once meaning has coordinates, <em>everything becomes geometry</em>.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "why",
+   "title": "Why Embeddings?",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Core Problem</h3>\n<p>Computers only understand numbers. To do <em>anything</em> with text, images, or audio, we must convert them to vectors. The question is: <em>which</em> numbers?</p>\n<p>The right numbers preserve <strong>meaning</strong>. The wrong numbers (random, one-hot, raw ASCII codes) throw away the relationships that make information useful.</p>\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<p>Three things an embedding must do:</p>"
+    },
+    {
+     "type": "text",
+     "html": "<ol>\n<li><strong>Represent</strong> — every item becomes a fixed-length vector</li>\n<li><strong>Distinguish</strong> — different items get different vectors</li>\n<li><strong>Relate</strong> — similar items get nearby vectors</li>\n</ol>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> The third property — <em>relate</em> — is the magic. Without it, you only have identifiers. With it, you can do <strong>similarity search</strong>: \"find me documents <em>like</em> this one.\" That single capability powers Google Search, Spotify recommendations, semantic retrieval in RAG, and modern LLMs.\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> An embedding is a <strong>compression</strong>. A 1000-word document might contain 6000 characters. We compress it to a 768-dimensional vector — that's 768 floats (6 KB). We lose the ability to reconstruct the exact words, but we keep the <em>meaning</em>. Like how you can describe a friend's personality in a few adjectives without quoting them verbatim.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "one-hot",
+   "title": "One-Hot Encoding — The Naive Baseline",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>The simplest way to turn a vocabulary into vectors: assign each word a slot, set its own slot to 1, all others to 0.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np\nvocab = [<span class=\"str\">\"cat\"</span>, <span class=\"str\">\"dog\"</span>, <span class=\"str\">\"fish\"</span>]\nonehot = np.<span class=\"fn\">eye</span>(<span class=\"num\">3</span>, dtype=int)\n<span class=\"fn\">print</span>(<span class=\"str\">\"vocab:\"</span>, vocab)\n<span class=\"fn\">print</span>(onehot)</code></pre>",
+     "source": "import numpy as np\nvocab = [\"cat\", \"dog\", \"fish\"]\nonehot = np.eye(3, dtype=int)\nprint(\"vocab:\", vocab)\nprint(onehot)"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">vocab: ['cat', 'dog', 'fish']\none-hot matrix:\n[[1 0 0]\n [0 1 0]\n [0 0 1]]</span></pre>",
+     "source": "vocab: ['cat', 'dog', 'fish']\none-hot matrix:\n[[1 0 0]\n [0 1 0]\n [0 0 1]]"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Three Fatal Flaws of One-Hot</h3>\n<ol>\n<li><strong>Orthogonal by construction.</strong> Every vector has cosine similarity 0 with every other. \"cat\" and \"dog\" are exactly as similar as \"cat\" and \"trombone.\" No relationships.</li>\n<li><strong>Catastrophic size.</strong> A 50k vocabulary × 1M documents = 400 GB of mostly-zeros. Even sparse storage can't save retrieval from being meaningless.</li>\n<li><strong>No generalization.</strong> A model trained on \"cat\" has zero knowledge transferable to \"kitten.\" Every word is an island.</li>\n</ol>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Edge case:</strong> One-hot does work for <strong>categorical labels</strong> (classes) when there's no natural relationship — e.g., classifying [spam, ham] or [cat, dog, bird]. It only fails when the categories <em>do</em> have meaning you want to exploit.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "cosine",
+   "title": "Cosine Similarity — The Distance of Meaning",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Before we make good embeddings, we need a way to <em>measure</em> how close two vectors are. The standard answer: <strong>cosine similarity</strong>.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<h3>5-Step Math Protocol</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Step 1 — Symbol table.</strong></p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Name</th><th>Meaning</th></tr>\n<tr><td><code>a, b</code></td><td>vectors</td><td>two embeddings we want to compare</td></tr>\n<tr><td>·</td><td>dot product</td><td>element-wise multiply, then sum</td></tr>\n<tr><td>‖a‖</td><td>L2 norm</td><td>length of the vector √(a₁²+a₂²+...+aₙ²)</td></tr>\n<tr><td>θ</td><td>theta</td><td>angle between the two vectors</td></tr>\n</table>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Step 2 — Plain-English formula.</strong></p>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<p>Cosine similarity measures the <strong>cosine of the angle</strong> between two vectors. Identical direction → 1, perpendicular → 0, opposite → −1.</p>\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Step 3 — Derivation (one operation per line).</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># geometric definition of dot product</span>\na · b            =  ‖a‖ · ‖b‖ · cos(θ)\n<span class=\"cm\"># divide both sides by ‖a‖·‖b‖</span>\n(a · b) / (‖a‖·‖b‖)  =  cos(θ)\n<span class=\"cm\"># rename the left side \"cosine similarity\"</span>\ncos_sim(a, b)    =  (a · b) / (‖a‖ · ‖b‖)</code></pre>",
+     "source": "# geometric definition of dot product\na · b            =  ‖a‖ · ‖b‖ · cos(θ)\n# divide both sides by ‖a‖·‖b‖\n(a · b) / (‖a‖·‖b‖)  =  cos(θ)\n# rename the left side \"cosine similarity\"\ncos_sim(a, b)    =  (a · b) / (‖a‖ · ‖b‖)"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Step 4 — Numerical example.</strong> Use <code>a = [1, 2, 3]</code> and <code>b = [2, 4, 6]</code> (note b is exactly 2×a):</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\">a · b    =  1·2 + 2·4 + 3·6  =  2 + 8 + 18  =  28</span>\n<span class=\"cm\">‖a‖      =  sqrt(1+4+9)      =  sqrt(14)    =  3.7417</span>\n<span class=\"cm\">‖b‖      =  sqrt(4+16+36)    =  sqrt(56)    =  7.4833</span>\n<span class=\"cm\">cos_sim  =  28 / (3.7417 · 7.4833)  =  28 / 28  =  1.0</span></code></pre>",
+     "source": "a · b    =  1·2 + 2·4 + 3·6  =  2 + 8 + 18  =  28\n‖a‖      =  sqrt(1+4+9)      =  sqrt(14)    =  3.7417\n‖b‖      =  sqrt(4+16+36)    =  sqrt(56)    =  7.4833\ncos_sim  =  28 / (3.7417 · 7.4833)  =  28 / 28  =  1.0"
+    },
+    {
+     "type": "text",
+     "html": "<p>Result: <code>1.0</code> — perfect similarity, which makes sense because the vectors point in the same direction (parallel). For an opposite vector <code>c = [-1, -2, -3]</code>, cosine = <code>-1.0</code>.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Step 5 — One-line intuition.</strong></p>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Cosine similarity <em>ignores length</em> and only cares about <em>direction</em>. A 10-word sentence about cats and a 1000-word essay about cats will have a high cosine similarity if they're \"pointing the same way\" semantically. That's why it's the right metric for meaning: a long and short document about the same topic should still be considered similar.\n</div>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np\na = np.<span class=\"fn\">array</span>([<span class=\"num\">1.0</span>, <span class=\"num\">2.0</span>, <span class=\"num\">3.0</span>])\nb = np.<span class=\"fn\">array</span>([<span class=\"num\">2.0</span>, <span class=\"num\">4.0</span>, <span class=\"num\">6.0</span>])\ndot  = <span class=\"fn\">float</span>(np.<span class=\"fn\">dot</span>(a, b))\nna   = <span class=\"fn\">float</span>(np.linalg.<span class=\"fn\">norm</span>(a))\nnb   = <span class=\"fn\">float</span>(np.linalg.<span class=\"fn\">norm</span>(b))\n<span class=\"fn\">print</span>(<span class=\"str\">f\"dot={dot:.4f}, |a|={na:.4f}, |b|={nb:.4f}\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"cos(a,b) = {dot/(na*nb):.6f}\"</span>)\nc = np.<span class=\"fn\">array</span>([-<span class=\"num\">1.0</span>, -<span class=\"num\">2.0</span>, -<span class=\"num\">3.0</span>])\n<span class=\"fn\">print</span>(<span class=\"str\">f\"cos(a,c) = {float(np.dot(a,c)/(np.linalg.norm(a)*np.linalg.norm(c))):.6f}\"</span>)</code></pre>",
+     "source": "import numpy as np\na = np.array([1.0, 2.0, 3.0])\nb = np.array([2.0, 4.0, 6.0])\ndot  = float(np.dot(a, b))\nna   = float(np.linalg.norm(a))\nnb   = float(np.linalg.norm(b))\nprint(f\"dot={dot:.4f}, |a|={na:.4f}, |b|={nb:.4f}\")\nprint(f\"cos(a,b) = {dot/(na*nb):.6f}\")\nc = np.array([-1.0, -2.0, -3.0])\nprint(f\"cos(a,c) = {float(np.dot(a,c)/(np.linalg.norm(a)*np.linalg.norm(c))):.6f}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">dot=28.0000, |a|=3.7417, |b|=7.4833\ncos(a,b) = 1.000000\ncos(a,c) = -1.000000</span></pre>",
+     "source": "dot=28.0000, |a|=3.7417, |b|=7.4833\ncos(a,b) = 1.000000\ncos(a,c) = -1.000000"
+    }
+   ]
+  },
+  {
+   "id": "shallow",
+   "title": "TF-IDF — A Shallow Embedding You Can Build Now",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Before deep learning, the workhorse for turning documents into vectors was <strong>TF-IDF</strong>: Term Frequency × Inverse Document Frequency.</p>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The TF-IDF Idea (5-step)</h3>\n<p><strong>Symbols:</strong> <code>t</code>=term, <code>d</code>=document, <code>D</code>=corpus, <code>N</code>=number of docs, <code>df(t)</code>=docs containing t.</p>\n<p><strong>Plain English:</strong> A term's weight in a document is high if (a) it appears often in that document (TF), and (b) it's rare across the whole corpus (IDF). \"the\" is common everywhere → low IDF → low weight. \"transformer\" is rare → high IDF → high weight.</p>\n<pre><code><span class=\"cm\"># one operation per line</span>\ntf(t,d)       =  count(t in d) / total_words(d)\ndf(t)         =  number of docs containing t\nidf(t)        =  log(N / df(t))\ntfidf(t,d)    =  tf(t,d) · idf(t)</code></pre>\n<p><strong>Numerical example:</strong> For \"fish\" in 3 docs where only doc 3 has fish, <code>tf=0.5</code>, <code>idf=log(3/1)=1.099</code>, <code>tfidf ≈ 0.55</code>.</p>\n<p><strong>Intuition:</strong> TF-IDF finds the <em>signature words</em> — the words that make this document different from the rest.</p>\n</div>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">from</span> sklearn.feature_extraction.text <span class=\"kw\">import</span> TfidfVectorizer\ndocs = [\n    <span class=\"str\">\"the cat sat on the mat\"</span>,\n    <span class=\"str\">\"the dog sat on the log\"</span>,\n    <span class=\"str\">\"fish swim in the deep blue sea\"</span>,\n]\nvec = <span class=\"tp\">TfidfVectorizer</span>()\nX = vec.<span class=\"fn\">fit_transform</span>(docs)\n<span class=\"fn\">print</span>(<span class=\"str\">\"vocab:\"</span>, <span class=\"fn\">list</span>(vec.get_feature_names_out()))\n<span class=\"fn\">print</span>(<span class=\"str\">\"shape:\"</span>, X.shape)\n<span class=\"fn\">print</span>(X.toarray().<span class=\"fn\">round</span>(<span class=\"num\">4</span>))</code></pre>",
+     "source": "from sklearn.feature_extraction.text import TfidfVectorizer\ndocs = [\n    \"the cat sat on the mat\",\n    \"the dog sat on the log\",\n    \"fish swim in the deep blue sea\",\n]\nvec = TfidfVectorizer()\nX = vec.fit_transform(docs)\nprint(\"vocab:\", list(vec.get_feature_names_out()))\nprint(\"shape:\", X.shape)\nprint(X.toarray().round(4))"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">vocab: ['blue', 'cat', 'deep', 'dog', 'fish', 'in', 'log', 'mat', 'on', 'sat', 'sea', 'swim', 'the']\nshape: (3, 13)\n[[0.     0.4687 0.     0.     0.     0.     0.     0.4687 0.3565 0.3565 0.     0.     0.5536]\n [0.     0.     0.     0.4687 0.     0.     0.4687 0.     0.3565 0.3565 0.     0.     0.5536]\n [0.3969 0.     0.3969 0.     0.3969 0.3969 0.     0.     0.     0.     0.3969 0.3969 0.2344]]</span></pre>",
+     "source": "vocab: ['blue', 'cat', 'deep', 'dog', 'fish', 'in', 'log', 'mat', 'on', 'sat', 'sea', 'swim', 'the']\nshape: (3, 13)\n[[0.     0.4687 0.     0.     0.     0.     0.     0.4687 0.3565 0.3565 0.     0.     0.5536]\n [0.     0.     0.     0.4687 0.     0.     0.4687 0.     0.3565 0.3565 0.     0.     0.5536]\n [0.3969 0.     0.3969 0.     0.3969 0.3969 0.     0.     0.     0.     0.3969 0.3969 0.2344]]"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> The \"cat sat\" doc and \"dog sat\" doc have cosine similarity ≈ <strong>0.561</strong> — they share <code>sat</code>, <code>on</code>, <code>the</code>. The \"fish swim\" doc shares only <code>the</code>, so similarity drops to ≈ <strong>0.13</strong>. TF-IDF already encodes <em>some</em> meaning via shared vocabulary. But \"kitten sat on the mat\" would have ZERO similarity to \"cat sat\" — no shared content words. That's the limit TF-IDF never crosses.\n</div>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">from</span> sklearn.metrics.pairwise <span class=\"kw\">import</span> cosine_similarity\n<span class=\"fn\">print</span>(cosine_similarity(X).<span class=\"fn\">round</span>(<span class=\"num\">3</span>))</code></pre>",
+     "source": "from sklearn.metrics.pairwise import cosine_similarity\nprint(cosine_similarity(X).round(3))"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">[[1.    0.561 0.13 ]\n [0.561 1.    0.13 ]\n [0.13  0.13  1.   ]]</span></pre>",
+     "source": "[[1.    0.561 0.13 ]\n [0.561 1.    0.13 ]\n [0.13  0.13  1.   ]]"
+    }
+   ]
+  },
+  {
+   "id": "svd",
+   "title": "SVD — Turning Sparse Vectors Into Dense Embeddings",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>TF-IDF vectors are sparse and high-dimensional (size = vocab size). For 50k vocab, that's 50k-dim — unwieldy and full of zeros. <strong>Singular Value Decomposition (SVD)</strong> compresses them into dense, low-dimensional \"topic\" vectors.</p>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> SVD is like discovering the <strong>hidden topics</strong> in a corpus. If your TF-IDF matrix is 1000 docs × 5000 words, SVD finds 50 \"latent topics\" — abstract themes like \"sports,\" \"finance,\" \"tech\" — and represents each document as a mixture of those 50 themes. Suddenly your 5000-dim sparse vector is a 50-dim dense vector that captures meaning, not just word counts.\n</div>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">from</span> sklearn.decomposition <span class=\"kw\">import</span> TruncatedSVD\nsvd = <span class=\"tp\">TruncatedSVD</span>(n_components=<span class=\"num\">2</span>, random_state=<span class=\"num\">0</span>)\nE = svd.<span class=\"fn\">fit_transform</span>(X)  <span class=\"cm\"># X is the TF-IDF matrix</span>\n<span class=\"fn\">print</span>(<span class=\"str\">\"Embedding shape:\"</span>, E.shape)\n<span class=\"fn\">print</span>(E.<span class=\"fn\">round</span>(<span class=\"num\">4</span>))</code></pre>",
+     "source": "from sklearn.decomposition import TruncatedSVD\nsvd = TruncatedSVD(n_components=2, random_state=0)\nE = svd.fit_transform(X)  # X is the TF-IDF matrix\nprint(\"Embedding shape:\", E.shape)\nprint(E.round(4))"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Embedding shape: (3, 2)\n[[ 0.8612 -0.1965]\n [ 0.8612 -0.1965]\n [ 0.3632  0.9317]]</span></pre>",
+     "source": "Embedding shape: (3, 2)\n[[ 0.8612 -0.1965]\n [ 0.8612 -0.1965]\n [ 0.3632  0.9317]]"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Look at the Embeddings</h3>\n<p>The \"cat sat\" and \"dog sat\" docs collapsed to <strong>identical</strong> 2D vectors: <code>[0.8612, -0.1965]</code>. The \"fish swim\" doc went to a totally different place: <code>[0.3632, 0.9317]</code>. SVD discovered that the first two docs are basically the same topic. This is exactly the property we wanted — semantically similar items collapse to nearby vectors.</p>\n<p>Pairwise cosine similarities of the dense embeddings:</p>\n<pre><span class=\"cm\">[[1.    1.    0.147]\n [1.    1.    0.147]\n [0.147 0.147 1.   ]]</span></pre>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Risks &amp; Edge Cases:</strong>\n<ul>\n<li><strong>TF-IDF + SVD is \"shallow.\"</strong> Two docs share vectors only if they share words. \"Buy a cheap laptop\" and \"Purchase an inexpensive notebook\" would be considered unrelated — same meaning, different words. Modern neural embeddings (Word2Vec, BERT, OpenAI ada-002) solve this by being trained to map <em>paraphrases</em> close together.</li>\n<li><strong>Dimensionality is a hyperparameter.</strong> Too few dims → underfits, loses info. Too many → overfits, captures noise. Typical for text: 100–768 dims.</li>\n<li><strong>SVD isn't the only option.</strong> NMF, UMAP, t-SNE are alternatives. Modern pipelines skip SVD entirely and use pre-trained neural embedders.</li>\n</ul>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "analogies",
+   "title": "Vector Arithmetic — Embeddings Capture Analogies",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>The most stunning property of dense embeddings: <strong>relationships become directions</strong>. With well-trained embeddings, you can do arithmetic on meaning.</p>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Famous Example</h3>\n<p><code>vec(\"king\") − vec(\"man\") + vec(\"woman\") ≈ vec(\"queen\")</code></p>\n<p>Why? Subtracting \"man\" removes the male component; adding \"woman\" swaps in the female component. The \"royalty\" component stays put. You've solved an analogy with vector arithmetic.</p>\n</div>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np\n<span class=\"cm\"># contrived 2D: dim 0 = \"royalty\", dim 1 = \"gender\"</span>\nking  = np.<span class=\"fn\">array</span>([<span class=\"num\">0.9</span>, <span class=\"num\">0.8</span>])\nqueen = np.<span class=\"fn\">array</span>([<span class=\"num\">0.8</span>, <span class=\"num\">0.9</span>])\nman   = np.<span class=\"fn\">array</span>([<span class=\"num\">0.9</span>, <span class=\"num\">0.1</span>])\nwoman = np.<span class=\"fn\">array</span>([<span class=\"num\">0.8</span>, <span class=\"num\">0.2</span>])\ntarget = king - man + woman\n<span class=\"fn\">print</span>(<span class=\"str\">f\"king-man+woman = {target.round(3)}\"</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f\"dist to queen: {np.linalg.norm(target-queen):.3f}\"</span>)</code></pre>",
+     "source": "import numpy as np\n# contrived 2D: dim 0 = \"royalty\", dim 1 = \"gender\"\nking  = np.array([0.9, 0.8])\nqueen = np.array([0.8, 0.9])\nman   = np.array([0.9, 0.1])\nwoman = np.array([0.8, 0.2])\ntarget = king - man + woman\nprint(f\"king-man+woman = {target.round(3)}\")\nprint(f\"dist to queen: {np.linalg.norm(target-queen):.3f}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">king-man+woman = [0.8 0.9]\ndist to queen: 0.000</span></pre>",
+     "source": "king-man+woman = [0.8 0.9]\ndist to queen: 0.000"
+    },
+    {
+     "type": "text",
+     "html": "<p>In this contrived 2D space the analogy lands exactly on \"queen.\" Real embeddings (Word2Vec, GloVe, BERT) operate in 300–768 dimensions and approximate these analogies imperfectly but usefully.</p>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> An embedding's dimensions aren't labeled — dim 47 doesn't mean \"royalty\" or \"gender.\" But the <em>geometry</em> still captures those concepts. A trained embedding finds its own abstract directions that humans never named. This is why embeddings are powerful but also opaque — they work, but we can't always say <em>why</em>.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>You now understand embeddings as compressed coordinates for meaning. Next lesson (0025: Vector Databases), you'll:</h3>\n<ul>\n<li>Store millions of embeddings and search them in milliseconds</li>\n<li>Learn why naive O(N) scan doesn't scale and what HNSW/IVF indexes do instead</li>\n<li>Build a tiny in-memory vector store from scratch using NumPy</li>\n<li>Understand the tradeoff between recall and latency</li>\n</ul>\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Cosine Similarity Range",
+   "question": "Two vectors point in exactly opposite directions (e.g., [1,1] and [-1,-1]). What is their cosine similarity?",
+   "options": [
+    "0 — opposite vectors are unrelated",
+    "−1 — cosine of 180° is −1",
+    "0.5 — halfway between same and orthogonal",
+    "Undefined — you can't divide by zero norm"
+   ],
+   "correct": 1,
+   "explain": "Cosine similarity is cos(θ) where θ is the angle. Opposite direction = θ=180°, cos(180°) = −1. Cosine ranges from −1 (opposite) through 0 (orthogonal) to +1 (parallel). In text retrieval we usually clip negatives to 0 because \"opposite meaning\" is rare and unstable.",
+   "explain_html": "\nCosine similarity is <code>cos(θ)</code> where θ is the angle. Opposite direction = θ=180°, <code>cos(180°) = −1</code>. Cosine ranges from −1 (opposite) through 0 (orthogonal) to +1 (parallel). In text retrieval we usually clip negatives to 0 because \"opposite meaning\" is rare and unstable.\n"
+  },
+  {
+   "category": "Q2 — Why Not One-Hot?",
+   "question": "Why does one-hot encoding fail as an embedding for semantic search?",
+   "options": [
+    "It uses too much memory for the model weights",
+    "It requires GPU acceleration to compute",
+    "Every vector is orthogonal to every other — no relationship information",
+    "It can only represent words shorter than 4 characters"
+   ],
+   "correct": 2,
+   "explain": "One-hot vectors are mutually orthogonal — cosine similarity is always 0 between any two distinct words. \"cat\" and \"dog\" are as similar as \"cat\" and \"carburetor.\" No relationship = no semantic search. (Also: huge sparse matrices, but the orthogonality is the fatal flaw.)",
+   "explain_html": "\nOne-hot vectors are mutually orthogonal — cosine similarity is always 0 between any two distinct words. \"cat\" and \"dog\" are as similar as \"cat\" and \"carburetor.\" No relationship = no semantic search. (Also: huge sparse matrices, but the orthogonality is the fatal flaw.)\n"
+  },
+  {
+   "category": "Q3 — TF-IDF Intuition",
+   "question": "In a corpus of 10,000 documents, the word \"the\" appears in 9,950. The word \"quantum\" appears in 12. Which has higher IDF weight?",
+   "options": [
+    "\"the\" — it's more common so it's more important",
+    "\"quantum\" — rare terms discriminate documents better",
+    "They're equal — TF-IDF normalizes away frequency",
+    "Depends on document length, not corpus frequency"
+   ],
+   "correct": 1,
+   "explain": "IDF = log(N/df). For \"the\": log(10000/9950) ≈ 0.005 (tiny). For \"quantum\": log(10000/12) ≈ 6.73 (huge). Rare terms get high IDF because they help distinguish documents. This is the entire point of TF-IDF: surface the words that make each document unique.",
+   "explain_html": "\nIDF = <code>log(N/df)</code>. For \"the\": <code>log(10000/9950) ≈ 0.005</code> (tiny). For \"quantum\": <code>log(10000/12) ≈ 6.73</code> (huge). Rare terms get high IDF because they help <em>distinguish</em> documents. This is the entire point of TF-IDF: surface the words that make each document unique.\n"
+  },
+  {
+   "category": "Q4 — SVD Compression",
+   "question": "You run SVD on a 1000×5000 TF-IDF matrix and reduce to 50 components. Two documents that were originally identical remain identical in the embedding. Two documents with no shared words but the same abstract topic (sports) might become similar. Why?",
+   "options": [
+    "SVD averages all documents together, so everything becomes similar",
+    "SVD discovers latent topic dimensions — docs on the same topic align along the same topic axis even without shared words",
+    "SVD randomly perturbs vectors, sometimes making unrelated docs similar",
+    "SVD only works on identical documents; everything else is noise"
+   ],
+   "correct": 1,
+   "explain": "SVD finds the orthogonal axes of maximum variance in the term-document matrix. These axes turn out to be \"topics\" — abstract combinations of co-occurring words. Two sports docs may use different words (\"touchdown\" vs \"goal\") but if those words co-occur in other docs, SVD will place both docs near the \"sports\" axis. That said, TF-IDF+SVD is still limited: pure synonymy (different words, identical meaning) isn't fully captured without neural embeddings.",
+   "explain_html": "\nSVD finds the orthogonal axes of maximum variance in the term-document matrix. These axes turn out to be \"topics\" — abstract combinations of co-occurring words. Two sports docs may use different words (\"touchdown\" vs \"goal\") but if those words co-occur in <em>other</em> docs, SVD will place both docs near the \"sports\" axis. That said, TF-IDF+SVD is still limited: pure synonymy (different words, identical meaning) isn't fully captured without neural embeddings.\n"
+  },
+  {
+   "category": "Q5 — System Thinking",
+   "question": "You're building semantic search for a legal document database. You embed 1M contracts with a 768-dim neural embedder and store them. A user searches \"non-compete clause.\" What's the pipeline?",
+   "options": [
+    "Search for the literal string \"non-compete clause\" in each contract",
+    "Embed the query into a 768-dim vector, compute cosine similarity against all 1M contract vectors, return the top-k most similar",
+    "Train a new classifier from scratch on each query",
+    "Sort contracts alphabetically and scan for \"non-compete\""
+   ],
+   "correct": 1,
+   "explain": "Semantic search = (1) embed the query with the same model used for the corpus, (2) compute cosine similarity between the query vector and every document vector, (3) return top-k. Same embedding model is critical — different models produce incompatible geometries. Naive scan is O(N) which is fine for 1M but at 1B+ docs you need an ANN index (next lesson: vector databases).",
+   "explain_html": "\nSemantic search = (1) embed the query with the <em>same</em> model used for the corpus, (2) compute cosine similarity between the query vector and every document vector, (3) return top-k. Same embedding model is critical — different models produce incompatible geometries. Naive scan is O(N) which is fine for 1M but at 1B+ docs you need an ANN index (next lesson: vector databases).\n"
+  }
+ ],
+ "prev": null,
+ "next": 25,
+ "repairs": [],
+ "file": "0024-embeddings.html",
+ "heading": "📚 Track 4, Lesson 0024: Embeddings — Turning Meaning Into Vectors"
+}

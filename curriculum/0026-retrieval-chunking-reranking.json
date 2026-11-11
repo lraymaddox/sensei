@@ -1,0 +1,337 @@
+{
+ "title": "Retrieval — Chunking, Reranking, Hybrid Search",
+ "module": null,
+ "number": 26,
+ "track": "Track 4: AI Engineering",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>Vector search returns the top-k similar chunks — but that's only step 1 of retrieval. Production RAG also chunks documents intelligently, mixes lexical and semantic search, and reranks candidates with a stronger model. Get any of these wrong and your LLM hallucinates.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Retrieval is a <strong>funnel</strong>. Stage 1 (retriever) recalls ~50 plausible candidates cheaply — favor recall, accept noise. Stage 2 (reranker) scores those 50 with an expensive but accurate model and keeps the top 5. The retriever is wide and shallow; the reranker is narrow and deep. You need both.\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "chunking",
+   "title": "Chunking — Documents Are Too Big to Embed Whole",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Embedding models cap input length (typically 256–8k tokens). Even without a cap, embedding a whole 50-page document into one vector \"averages out\" the meaning — you lose the ability to retrieve specific sections.</p>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>The Solution: Split into Chunks</h3>\n<p>Split documents into smaller pieces (chunks), embed each chunk separately, store all chunks in the vector DB. At query time, retrieve the most relevant <em>chunks</em>, not the most relevant documents.</p>\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<p>The simplest chunker — fixed-size with overlap:</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code>DOC = <span class=\"str\">\"\"\"Transformers are a neural network architecture...\"\"\"</span>\nwords = DOC.split()\nCHUNK, OVERLAP = <span class=\"num\">30</span>, <span class=\"num\">5</span>\nchunks = []\n<span class=\"kw\">for</span> i <span class=\"kw\">in</span> <span class=\"fn\">range</span>(<span class=\"num\">0</span>, <span class=\"fn\">len</span>(words), CHUNK - OVERLAP):\n    chunks.<span class=\"fn\">append</span>(<span class=\"str\">\" \"</span>.<span class=\"fn\">join</span>(words[i:i+CHUNK]))\n    <span class=\"kw\">if</span> i + CHUNK &gt;= <span class=\"fn\">len</span>(words): <span class=\"kw\">break</span>\n<span class=\"fn\">print</span>(<span class=\"str\">f\"{len(words)} words -&gt; {len(chunks)} chunks\"</span>)</code></pre>",
+     "source": "DOC = \"\"\"Transformers are a neural network architecture...\"\"\"\nwords = DOC.split()\nCHUNK, OVERLAP = 30, 5\nchunks = []\nfor i in range(0, len(words), CHUNK - OVERLAP):\n    chunks.append(\" \".join(words[i:i+CHUNK]))\n    if i + CHUNK >= len(words): break\nprint(f\"{len(words)} words -> {len(chunks)} chunks\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">doc has 187 words -&gt; 8 chunks (size=30, overlap=5)\n  chunk 0: 30 words  | Transformers are a neural network architecture introduced in...\n  chunk 1: 30 words  | tokens one at a time, transformers process all tokens in par...\n  chunk 2: 30 words  | operation is scaled dot-product attention. For each token, t...\n  chunk 3: 30 words  | dot products between query and key vectors. Multi-head atten...\n  chunk 4: 30 words  | token embeddings because attention itself has no notion of o...\n  chunk 5: 30 words  | encodings (RoPE). The feed-forward network in each transform...\n  chunk 6: 30 words  | position-wise — the same transformation runs on every token ...\n  chunk 7: 12 words  | been adopted in computer vision (ViT), audio (Whisper), and ...</span></pre>",
+     "source": "doc has 187 words -> 8 chunks (size=30, overlap=5)\n  chunk 0: 30 words  | Transformers are a neural network architecture introduced in...\n  chunk 1: 30 words  | tokens one at a time, transformers process all tokens in par...\n  chunk 2: 30 words  | operation is scaled dot-product attention. For each token, t...\n  chunk 3: 30 words  | dot products between query and key vectors. Multi-head atten...\n  chunk 4: 30 words  | token embeddings because attention itself has no notion of o...\n  chunk 5: 30 words  | encodings (RoPE). The feed-forward network in each transform...\n  chunk 6: 30 words  | position-wise — the same transformation runs on every token ...\n  chunk 7: 12 words  | been adopted in computer vision (ViT), audio (Whisper), and ..."
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Risks &amp; Edge Cases — Chunking is the #1 RAG tuning knob:</strong>\n<ul>\n<li><strong>Too small</strong> (e.g., 1 sentence): loses context. A chunk saying \"it failed\" doesn't say what \"it\" is. The LLM gets fragments.</li>\n<li><strong>Too large</strong> (e.g., 2000 tokens): the embedding averages meaning away. A 2000-token chunk about \"transformers, attention, RoPE, ViT\" matches many queries weakly instead of one query strongly.</li>\n<li><strong>Splits inside sentences/paragraphs</strong>: cuts semantic units mid-thought. Always prefer sentence/paragraph-aware chunking (spaCy, LangChain's RecursiveCharacterTextSplitter).</li>\n<li><strong>No overlap</strong>: a fact straddling a chunk boundary is unretrievable. Overlap of 10–20% lets straddlers appear in at least one chunk intact.</li>\n</ul>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Think of chunking as <strong>indexing a book</strong>. The index doesn't list the whole book under \"attention\" — it lists page numbers where \"attention\" appears. Each chunk is a \"page.\" Smaller chunks = finer index (more precision, less context); larger chunks = coarser index (more context, less precision). Sweet spot for prose: 200–500 tokens.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "dense",
+   "title": "Dense (Semantic) Retrieval",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Embed each chunk, embed the query with the <em>same</em> model, compute cosine similarity, take top-k. We'll use TF-IDF as a stand-in for a real neural embedder (the workflow is identical):</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">from</span> sklearn.feature_extraction.text <span class=\"kw\">import</span> TfidfVectorizer\n<span class=\"kw\">from</span> sklearn.metrics.pairwise <span class=\"kw\">import</span> cosine_similarity\nvec = <span class=\"tp\">TfidfVectorizer</span>()\nM = vec.<span class=\"fn\">fit_transform</span>(chunks)\nquery = <span class=\"str\">\"How does attention work in transformers?\"</span>\nqv = vec.<span class=\"fn\">transform</span>([query])\nsims = cosine_similarity(M, qv).<span class=\"fn\">ravel</span>()\norder = np.<span class=\"fn\">argsort</span>(-sims)\n<span class=\"kw\">for</span> i <span class=\"kw\">in</span> order[:<span class=\"num\">3</span>]:\n    <span class=\"fn\">print</span>(<span class=\"str\">f\"  chunk {i} sim={sims[i]:.3f}\"</span>)</code></pre>",
+     "source": "from sklearn.feature_extraction.text import TfidfVectorizer\nfrom sklearn.metrics.pairwise import cosine_similarity\nvec = TfidfVectorizer()\nM = vec.fit_transform(chunks)\nquery = \"How does attention work in transformers?\"\nqv = vec.transform([query])\nsims = cosine_similarity(M, qv).ravel()\norder = np.argsort(-sims)\nfor i in order[:3]:\n    print(f\"  chunk {i} sim={sims[i]:.3f}\")"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">dense top-3:\n  chunk 1 sim=0.280  | tokens one at a time, transformers process all tokens in par...\n  chunk 0 sim=0.225  | Transformers are a neural network architecture introduced in...\n  chunk 3 sim=0.177  | dot products between query and key vectors. Multi-head atten...</span></pre>",
+     "source": "dense top-3:\n  chunk 1 sim=0.280  | tokens one at a time, transformers process all tokens in par...\n  chunk 0 sim=0.225  | Transformers are a neural network architecture introduced in...\n  chunk 3 sim=0.177  | dot products between query and key vectors. Multi-head atten..."
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Notice What Dense Got Right and Wrong</h3>\n<p><strong>Right:</strong> surfaced chunks about transformers and attention.<br>\n<strong>Wrong:</strong> the most directly relevant chunk — chunk 2, \"operation is scaled dot-product attention\" — is missing from top-3. Why? It uses \"scaled dot-product attention\" rather than the literal word \"attention\" alone, and TF-IDF (and shallow embedders) weight rare words like \"operation,\" \"scaled,\" \"dot-product\" heavily. Dense retrieval alone misses it.</p>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> Dense retrieval excels at <em>semantic match</em> (paraphrase, synonyms) but can miss <em>lexical precision</em> (exact terminology, proper nouns, IDs, code). That's why we layer lexical retrieval on top.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "bm25",
+   "title": "BM25 — Lexical Retrieval's Gold Standard",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>BM25 (Okapi BM25, 1994) is the algorithm Elasticsearch, Lucene, and Solr use. It's basically TF-IDF with saturation and length normalization.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<h3>5-Step Math Protocol</h3>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Symbols:</strong></p>"
+    },
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Meaning</th></tr>\n<tr><td><code>q</code></td><td>query, a list of terms</td></tr>\n<tr><td><code>d</code></td><td>document</td></tr>\n<tr><td><code>N</code></td><td>number of docs in corpus</td></tr>\n<tr><td><code>df(t)</code></td><td>number of docs containing term t</td></tr>\n<tr><td><code>f(t,d)</code></td><td>term frequency of t in d</td></tr>\n<tr><td><code>|d|</code></td><td>length of d (in words)</td></tr>\n<tr><td><code>avgdl</code></td><td>average doc length</td></tr>\n<tr><td><code>k₁</code></td><td>term frequency saturation (typical 1.2–2.0)</td></tr>\n<tr><td><code>b</code></td><td>length normalization strength (0–1, typical 0.75)</td></tr>\n</table>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Plain English:</strong> BM25 scores a document for a query by summing, over query terms, a weight that grows with term frequency in the doc (saturating) and shrinks with how common the term is corpus-wide (IDF) and with how long the doc is.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Formula:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\"># IDF (BM25 variant — always positive)</span>\nIDF(t) = ln( 1 + (N - df(t) + 0.5) / (df(t) + 0.5) )\n\n<span class=\"cm\"># Term-frequency saturation factor</span>\nTFN(t,d) = f(t,d) · (k₁ + 1) / ( f(t,d) + k₁ · (1 - b + b · |d|/avgdl) )\n\n<span class=\"cm\"># BM25 score for query q on doc d</span>\nBM25(q, d) = Σ over t in q of  IDF(t) · TFN(t,d)</code></pre>",
+     "source": "# IDF (BM25 variant — always positive)\nIDF(t) = ln( 1 + (N - df(t) + 0.5) / (df(t) + 0.5) )\n\n# Term-frequency saturation factor\nTFN(t,d) = f(t,d) · (k₁ + 1) / ( f(t,d) + k₁ · (1 - b + b · |d|/avgdl) )\n\n# BM25 score for query q on doc d\nBM25(q, d) = Σ over t in q of  IDF(t) · TFN(t,d)"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Numerical example.</strong> Query \"attention transformers\", 8 chunks, \"attention\" appears in 3 of them.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"cm\">N=8, df(\"attention\")=3</span>\nIDF(\"attention\") = ln(1 + (8-3+0.5)/(3+0.5)) = ln(1 + 5.5/3.5) = ln(2.571) ≈ 0.944\n\n<span class=\"cm\"># In chunk 2 (which has \"attention\" twice, len≈30, avgdl≈24):</span>\n<span class=\"cm\"># with k₁=1.5, b=0.75:</span>\nTFN = 2 · (1.5+1) / (2 + 1.5·(1 - 0.75 + 0.75·30/24))\n    = 5.0 / (2 + 1.5·(0.25 + 0.9375))\n    = 5.0 / (2 + 1.7812)\n    ≈ 1.320\ncontribution = 0.944 · 1.320 ≈ 1.246</code></pre>",
+     "source": "N=8, df(\"attention\")=3\nIDF(\"attention\") = ln(1 + (8-3+0.5)/(3+0.5)) = ln(1 + 5.5/3.5) = ln(2.571) ≈ 0.944\n\n# In chunk 2 (which has \"attention\" twice, len≈30, avgdl≈24):\n# with k₁=1.5, b=0.75:\nTFN = 2 · (1.5+1) / (2 + 1.5·(1 - 0.75 + 0.75·30/24))\n    = 5.0 / (2 + 1.5·(0.25 + 0.9375))\n    = 5.0 / (2 + 1.7812)\n    ≈ 1.320\ncontribution = 0.944 · 1.320 ≈ 1.246"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>One-line intuition:</strong></p>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> BM25 rewards documents that <em>mention the query terms</em>, but with two corrections TF-IDF misses: (1) <em>saturation</em> — the 10th mention of \"attention\" adds less than the 1st, so you don't spam-rank keyword-stuffed docs; (2) <em>length normalization</em> — a short doc mentioning \"attention\" once is more focused than a 10k-word doc mentioning it once, so short docs get a small bonus.\n</div>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">def</span> <span class=\"fn\">bm25_score</span>(idx, q, docno):\n    toks = idx[<span class=\"str\">\"tokens\"</span>][docno]\n    tf = {}\n    <span class=\"kw\">for</span> t <span class=\"kw\">in</span> toks: tf[t] = tf.get(t, <span class=\"num\">0</span>) + <span class=\"num\">1</span>\n    score, dl = <span class=\"num\">0.0</span>, <span class=\"fn\">len</span>(toks)\n    <span class=\"kw\">for</span> term <span class=\"kw\">in</span> <span class=\"fn\">set</span>(re.<span class=\"fn\">findall</span>(<span class=\"str\">r\"\\w+\"</span>, q.lower())):\n        <span class=\"kw\">if</span> term <span class=\"kw\">not in</span> idx[<span class=\"str\">\"idf\"</span>]: <span class=\"kw\">continue</span>\n        f = tf.get(term, <span class=\"num\">0</span>)\n        idf = idx[<span class=\"str\">\"idf\"</span>][term]\n        denom = f + idx[<span class=\"str\">\"k1\"</span>] * (<span class=\"num\">1</span> - idx[<span class=\"str\">\"b\"</span>] + idx[<span class=\"str\">\"b\"</span>] * dl / idx[<span class=\"str\">\"avgdl\"</span>])\n        score += idf * f * (idx[<span class=\"str\">\"k1\"</span>] + <span class=\"num\">1</span>) / denom <span class=\"kw\">if</span> denom &gt; <span class=\"num\">0</span> <span class=\"kw\">else</span> <span class=\"num\">0</span>\n    <span class=\"kw\">return</span> score</code></pre>",
+     "source": "def bm25_score(idx, q, docno):\n    toks = idx[\"tokens\"][docno]\n    tf = {}\n    for t in toks: tf[t] = tf.get(t, 0) + 1\n    score, dl = 0.0, len(toks)\n    for term in set(re.findall(r\"\\w+\", q.lower())):\n        if term not in idx[\"idf\"]: continue\n        f = tf.get(term, 0)\n        idf = idx[\"idf\"][term]\n        denom = f + idx[\"k1\"] * (1 - idx[\"b\"] + idx[\"b\"] * dl / idx[\"avgdl\"])\n        score += idf * f * (idx[\"k1\"] + 1) / denom if denom > 0 else 0\n    return score"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output for \"How does attention work in transformers?\":</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">BM25 top-3:\n  chunk 1 score=1.891  | tokens one at a time, transformers process all tokens in par...\n  chunk 0 score=1.732  | Transformers are a neural network architecture introduced in...\n  chunk 6 score=1.193  | position-wise — the same transformation runs on every token ...</span></pre>",
+     "source": "BM25 top-3:\n  chunk 1 score=1.891  | tokens one at a time, transformers process all tokens in par...\n  chunk 0 score=1.732  | Transformers are a neural network architecture introduced in...\n  chunk 6 score=1.193  | position-wise — the same transformation runs on every token ..."
+    },
+    {
+     "type": "text",
+     "html": "<p>BM25 surfaces chunks 0, 1, 6 — different ranking than dense. Combining them gives the best of both.</p>"
+    }
+   ]
+  },
+  {
+   "id": "hybrid",
+   "title": "Hybrid Search — Reciprocal Rank Fusion (RRF)",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Dense and BM25 are <em>complementary</em>: dense catches synonyms/paraphrases; BM25 catches exact terms. Combine them via <strong>Reciprocal Rank Fusion</strong> (Cormack et al., 2009).</p>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>5-Step Math Protocol — RRF</h3>\n<p><strong>Symbols:</strong> <code>r(d)</code> = rank of doc d in a retriever's output (1 = top). <code>k</code> = smoothing constant (typical 60).</p>\n<p><strong>Plain English:</strong> Each retriever contributes a score to every doc that decays as 1/(rank+k). Sum across retrievers. Docs ranked high by <em>multiple</em> retrievers bubble up.</p>\n<p><strong>Formula:</strong></p>\n<pre><code>RRF(d) = Σ over retrievers R of  1 / (k + r_R(d))</code></pre>\n<p><strong>Numerical example.</strong> Chunk 3 ranked 3rd by dense (rank=2) and 4th by BM25 (rank=3), with k=60:</p>\n<pre><code>RRF(chunk_3) = 1/(60+2) + 1/(60+3)\n             = 1/62 + 1/63\n             = 0.01613 + 0.01587\n             = 0.03200</code></pre>\n<p><strong>One-line intuition:</strong> RRF doesn't need scores to be calibrated across retrievers — it only uses <em>ranks</em>, so a BM25 score of 4.2 and a cosine of 0.31 contribute fairly. Robust and parameter-free.</p>\n</div>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">def</span> <span class=\"fn\">rrf</span>(rank_lists, k=<span class=\"num\">60</span>):\n    scores = {}\n    <span class=\"kw\">for</span> ranks <span class=\"kw\">in</span> rank_lists:\n        <span class=\"kw\">for</span> rank, doc_id <span class=\"kw\">in</span> <span class=\"fn\">enumerate</span>(ranks):\n            scores[doc_id] = scores.get(doc_id, <span class=\"num\">0</span>) + <span class=\"num\">1</span> / (k + rank + <span class=\"num\">1</span>)\n    <span class=\"kw\">return</span> <span class=\"fn\">sorted</span>(scores.items(), key=<span class=\"kw\">lambda</span> x: -x[<span class=\"num\">1</span>])\n\nfused = <span class=\"fn\">rrf</span>([dense_order.tolist(), bm25_order.tolist()])</code></pre>",
+     "source": "def rrf(rank_lists, k=60):\n    scores = {}\n    for ranks in rank_lists:\n        for rank, doc_id in enumerate(ranks):\n            scores[doc_id] = scores.get(doc_id, 0) + 1 / (k + rank + 1)\n    return sorted(scores.items(), key=lambda x: -x[1])\n\nfused = rrf([dense_order.tolist(), bm25_order.tolist()])"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Hybrid RRF top-3:\n  chunk 1 rrf=0.0328  | tokens one at a time, transformers process all tokens in par...\n  chunk 0 rrf=0.0323  | Transformers are a neural network architecture introduced in...\n  chunk 3 rrf=0.0315  | dot products between query and key vectors. Multi-head atten...</span></pre>",
+     "source": "Hybrid RRF top-3:\n  chunk 1 rrf=0.0328  | tokens one at a time, transformers process all tokens in par...\n  chunk 0 rrf=0.0323  | Transformers are a neural network architecture introduced in...\n  chunk 3 rrf=0.0315  | dot products between query and key vectors. Multi-head atten..."
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> RRF is a <strong>voting system</strong>. Each retriever votes for its top candidates; docs that multiple retrievers agree on win. The vote weight decays with rank so a #1 vote matters more than a #10 vote, but a doc that's #3 in <em>both</em> retrievers beats a doc that's #1 in one and #100 in the other. Consensus wins.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "rerank",
+   "title": "Reranking — Stage 2 of the Funnel",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>The retriever (dense or hybrid) returns the top-50 candidates. But the retriever uses a <strong>bi-encoder</strong>: it embeds the query and doc <em>separately</em> and compares with cosine. This is fast but loses fine-grained interaction (e.g., \"not attention\" gets embedded similarly to \"attention\").</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p>A <strong>cross-encoder reranker</strong> takes <code>(query, doc)</code> <em>together</em> as one input and outputs a relevance score. It's 100–1000× slower per pair, but much more accurate. So you run it only on the top-50 candidates.</p>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Bi-Encoder vs Cross-Encoder</h3>\n<table class=\"symbol-table\">\n<tr><th></th><th>Bi-Encoder (Retriever)</th><th>Cross-Encoder (Reranker)</th></tr>\n<tr><td>Input</td><td>query and doc embedded separately</td><td>(query, doc) fed jointly</td></tr>\n<tr><td>Output</td><td>cosine of two vectors</td><td>single relevance score</td></tr>\n<tr><td>Speed</td><td>O(N·D) — indexable, sub-linear via ANN</td><td>O(N) per query — too slow for full corpus</td></tr>\n<tr><td>Accuracy</td><td>Good — captures paraphrase</td><td>Excellent — captures negation, fine detail</td></tr>\n<tr><td>Role</td><td>Recall top-50</td><td>Precision top-5</td></tr>\n</table>\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<p>Here's a stand-in reranker using content-token Jaccard (real systems use BGE-reranker, Cohere Rerank, or a fine-tuned cross-encoder):</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code>STOP = <span class=\"fn\">set</span>(<span class=\"str\">\"the a an to in on of for and or is are was were how does\"</span>.split())\n<span class=\"kw\">def</span> <span class=\"fn\">content_tokens</span>(text):\n    <span class=\"kw\">return</span> <span class=\"fn\">set</span>(re.<span class=\"fn\">findall</span>(<span class=\"str\">r\"\\w+\"</span>, text.lower())) - STOP\n\nqbig = <span class=\"fn\">content_tokens</span>(query)\n<span class=\"kw\">def</span> <span class=\"fn\">rerank_score</span>(doc):\n    dbg = <span class=\"fn\">content_tokens</span>(doc)\n    <span class=\"kw\">return</span> <span class=\"fn\">len</span>(qbig &amp; dbg) / <span class=\"fn\">len</span>(qbig | dbg) <span class=\"kw\">if</span> qbig | dbg <span class=\"kw\">else</span> <span class=\"num\">0</span>\n\ncandidates = [d <span class=\"kw\">for</span> d, _ <span class=\"kw\">in</span> fused[:<span class=\"num\">5</span>]]\nreranked = <span class=\"fn\">sorted</span>(candidates, key=<span class=\"kw\">lambda</span> d: -<span class=\"fn\">rerank_score</span>(chunks[d]))</code></pre>",
+     "source": "STOP = set(\"the a an to in on of for and or is are was were how does\".split())\ndef content_tokens(text):\n    return set(re.findall(r\"\\w+\", text.lower())) - STOP\n\nqbig = content_tokens(query)\ndef rerank_score(doc):\n    dbg = content_tokens(doc)\n    return len(qbig & dbg) / len(qbig | dbg) if qbig | dbg else 0\n\ncandidates = [d for d, _ in fused[:5]]\nreranked = sorted(candidates, key=lambda d: -rerank_score(chunks[d]))"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Reranked top-3 from hybrid candidates:\n  chunk 1 rerank=0.087  | tokens one at a time, transformers process all tokens in par...\n  chunk 0 rerank=0.087  | Transformers are a neural network architecture introduced in...\n  chunk 2 rerank=0.043  | operation is scaled dot-product attention. For each token, t...</span></pre>",
+     "source": "Reranked top-3 from hybrid candidates:\n  chunk 1 rerank=0.087  | tokens one at a time, transformers process all tokens in par...\n  chunk 0 rerank=0.087  | Transformers are a neural network architecture introduced in...\n  chunk 2 rerank=0.043  | operation is scaled dot-product attention. For each token, t..."
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Look at That — Reranking Rescued Chunk 2</h3>\n<p>Hybrid retrieval's top-3 was {1, 0, 3}. After reranking, chunk 2 — \"operation is <em>scaled dot-product attention</em>. For each token, the model computes a weighted average...\" — moved into the top-3. This is the most directly relevant chunk to \"how does attention work,\" and the reranker caught what the retriever missed.</p>\n</div>"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> The retriever is a casting director — fast, finds plausible candidates. The reranker is the casting call — slow, but picks exactly the right one. Don't ask the casting director to do final casting (too noisy); don't ask the casting call to scan the whole city (too slow).\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "failure",
+   "title": "The #1 RAG Failure Mode — Retrieved, But Irrelevant",
+   "blocks": [
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Risks &amp; Edge Cases:</strong>\n<ul>\n<li><strong>\"Lost in the middle\" (Liu et al., 2023).</strong> LLMs attend most to the beginning and end of context. If your top result is at position 5 of 10 retrieved chunks, the LLM may ignore it. <em>Mitigation:</em> put the most relevant chunk first (\"reorder before generation\").</li>\n<li><strong>Chunk drift.</strong> A perfectly retrieved chunk that's missing the antecedent (\"it failed\" without saying what \"it\" is) sends the LLM into hallucination. <em>Mitigation:</em> include neighboring chunks (\"parent document retrieval\") or metadata.</li>\n<li><strong>Stale corpus.</strong> If the doc says \"max context 4k\" but the product now supports 128k, retrieval cheerfully returns wrong info. <em>Mitigation:</em> re-embed on document updates; version your corpus.</li>\n<li><strong>Overconfidence in similarity.</strong> Cosine 0.85 looks high but may be the best of a bad lot — the query is out of distribution. <em>Mitigation:</em> threshold similarity; if best score &lt; 0.5, return \"I don't know\" rather than hallucinate.</li>\n</ul>\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> The single highest-leverage debugging step for a bad RAG system is to <strong>log retrieved chunks</strong> for every query. 80% of \"the LLM hallucinated\" bugs are actually \"we retrieved garbage and the LLM faithfully summarized it.\" Fix retrieval first; only then look at the LLM.\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>You can now retrieve relevant context. Next lesson (0027: Prompt Engineering — Structured Output), you'll:</h3>\n<ul>\n<li>Take retrieved chunks and craft a prompt that produces grounded answers</li>\n<li>Force the LLM to output JSON, not prose, for downstream parsing</li>\n<li>See the function-calling pattern that powers tool use</li>\n<li>Understand context windows, system prompts, and few-shot patterns</li>\n</ul>\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Chunk Size",
+   "question": "You set chunk size to 5000 tokens (whole chapters). What goes wrong?",
+   "options": [
+    "Nothing — bigger chunks always retrieve better",
+    "The embedding averages away specific topics; the chunk matches many queries weakly instead of one query strongly",
+    "The vector database runs out of memory",
+    "BM25 stops working on long chunks"
+   ],
+   "correct": 1,
+   "explain": "A chunk covering many topics produces an embedding at the \"centroid\" of those topics — close to many things, exact match for none. Retrieval precision craters. The fix is smaller chunks (200–500 tokens) so each chunk has one coherent topic. Bigger isn't better; more focused is better.",
+   "explain_html": "\nA chunk covering many topics produces an embedding at the \"centroid\" of those topics — close to many things, exact match for none. Retrieval precision craters. The fix is smaller chunks (200–500 tokens) so each chunk has one coherent topic. Bigger isn't better; <em>more focused</em> is better.\n"
+  },
+  {
+   "category": "Q2 — BM25 IDF",
+   "question": "In BM25, the term \"attention\" has df(t)=3 in a corpus of N=8 chunks. Which expression computes its IDF (using the BM25 variant)?",
+   "options": [
+    "log(8/3) ≈ 0.98",
+    "ln(1 + (8−3+0.5)/(3+0.5)) = ln(2.571) ≈ 0.944",
+    "3 / 8 = 0.375",
+    "8 × 3 = 24"
+   ],
+   "correct": 1,
+   "explain": "BM25's IDF formula is ln(1 + (N − df + 0.5)/(df + 0.5)). The \"+1\" inside the log and the \"+0.5\" smoothing differ from vanilla TF-IDF's log(N/df), and crucially, the BM25 form is always positive (vanilla IDF can go negative when a term appears in >50% of docs, which is bad).",
+   "explain_html": "\nBM25's IDF formula is <code>ln(1 + (N − df + 0.5)/(df + 0.5))</code>. The \"+1\" inside the log and the \"+0.5\" smoothing differ from vanilla TF-IDF's <code>log(N/df)</code>, and crucially, the BM25 form is <em>always positive</em> (vanilla IDF can go negative when a term appears in &gt;50% of docs, which is bad).\n"
+  },
+  {
+   "category": "Q3 — Why Hybrid?",
+   "question": "Pure dense (semantic) retrieval misses chunk 2 about \"scaled dot-product attention\" for the query \"how does attention work.\" Why might adding BM25 help?",
+   "options": [
+    "BM25 is always more accurate than dense",
+    "BM25 weights exact keyword matches — it'll boost chunks containing \"attention\" regardless of paraphrase, complementing dense's synonym-awareness",
+    "BM25 generates new chunks that dense missed",
+    "BM25 normalizes the dense scores"
+   ],
+   "correct": 1,
+   "explain": "Dense and BM25 have complementary failure modes. Dense catches \"buy/purchase\" paraphrase but may underweight exact technical terms. BM25 catches exact terms but misses paraphrase. Hybrid fusion (RRF) lets their strengths add up — a chunk both retrievers like is more likely truly relevant than one only one retriever found.",
+   "explain_html": "\nDense and BM25 have complementary failure modes. Dense catches \"buy/purchase\" paraphrase but may underweight exact technical terms. BM25 catches exact terms but misses paraphrase. Hybrid fusion (RRF) lets their strengths add up — a chunk both retrievers like is more likely truly relevant than one only one retriever found.\n"
+  },
+  {
+   "category": "Q4 — Reciprocal Rank Fusion",
+   "question": "Two retrievers each return ranked lists. Doc A is rank 1 in retriever 1 and rank 100 in retriever 2. Doc B is rank 5 in both. With k=60, which has higher RRF score?",
+   "options": [
+    "Doc A — being #1 in one list is most important",
+    "Doc B — 1/65 + 1/65 ≈ 0.0308 vs Doc A's 1/61 + 1/160 ≈ 0.0225",
+    "Tie — RRF ignores ranks beyond 50",
+    "Doc A, because RRF weights top-1 with bonus"
+   ],
+   "correct": 1,
+   "explain": "RRF rewards consensus. Doc B (rank 5 in both) gets ~0.031; Doc A (rank 1 + rank 100) gets ~0.0225. The doc both retrievers like wins. This is the whole point of fusion — it surfaces documents with broad agreement rather than documents one retriever happens to love.",
+   "explain_html": "\nRRF rewards <em>consensus</em>. Doc B (rank 5 in both) gets ~0.031; Doc A (rank 1 + rank 100) gets ~0.0225. The doc both retrievers like wins. This is the whole point of fusion — it surfaces documents with broad agreement rather than documents one retriever happens to love.\n"
+  },
+  {
+   "category": "Q5 — System Thinking",
+   "question": "Your RAG system returns wrong answers. The LLM is the same model a competitor uses and they get good answers. Where do you look first?",
+   "options": [
+    "Switch to a larger LLM",
+    "Increase the LLM's temperature for more creativity",
+    "Log the retrieved chunks for failing queries — 80% of \"LLM hallucination\" in RAG is actually retrieval returning irrelevant context",
+    "Reduce chunk size to 5 tokens"
+   ],
+   "correct": 2,
+   "explain": "Always debug retrieval first. If the retriever returns garbage, no LLM can save you — it'll faithfully summarize garbage. Log the top-k chunks per query, eyeball 20 failing cases, and you'll usually find: bad chunk boundaries, missing context, stale corpus, or a query that's out of distribution. Fix the funnel, not the summarizer.",
+   "explain_html": "\nAlways debug retrieval first. If the retriever returns garbage, no LLM can save you — it'll faithfully summarize garbage. Log the top-k chunks per query, eyeball 20 failing cases, and you'll usually find: bad chunk boundaries, missing context, stale corpus, or a query that's out of distribution. Fix the funnel, not the summarizer.\n"
+  }
+ ],
+ "prev": 25,
+ "next": 27,
+ "repairs": [],
+ "file": "0026-retrieval-chunking-reranking.html",
+ "heading": "📚 Track 4, Lesson 0026: Retrieval — Chunking, Reranking, Hybrid Search"
+}

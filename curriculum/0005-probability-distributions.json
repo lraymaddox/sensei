@@ -1,0 +1,336 @@
+{
+ "title": "Probability & Distributions",
+ "module": 4,
+ "number": 5,
+ "track": "Track 1: Foundations",
+ "intro": [
+  {
+   "type": "text",
+   "html": "<p><em>The language of uncertainty. Neural networks output probabilities; training minimizes the \"surprise\" between predicted and true distributions.</em></p>"
+  },
+  {
+   "type": "mental_model",
+   "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> Probability is a <em>weighting</em>. A fair die gives each face weight 1/6. A loaded die gives some faces more weight. A distribution is the complete set of weights. Neural networks learn to output distributions — \"70% sure it's a cat, 20% dog, 10% bird.\"\n</div>"
+  }
+ ],
+ "sections": [
+  {
+   "id": "basics",
+   "title": "Probability — The Mathematics of Uncertainty",
+   "blocks": [
+    {
+     "type": "symbol_table",
+     "html": "<table class=\"symbol-table\">\n<tr><th>Symbol</th><th>Name</th><th>Meaning</th></tr>\n<tr><td>P(A)</td><td>probability</td><td>A number in [0, 1] — 0=impossible, 1=certain</td></tr>\n<tr><td>E[X]</td><td>expected value</td><td>The long-run average of random variable X</td></tr>\n<tr><td>σ² / Var[X]</td><td>variance</td><td>How spread out the distribution is</td></tr>\n<tr><td>σ</td><td>standard deviation</td><td>Square root of variance — spread in original units</td></tr>\n<tr><td>μ (mu)</td><td>mean</td><td>The center of a distribution</td></tr>\n</table>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Formula:</strong> P(event) = (favorable outcomes) / (total outcomes)</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>5-step protocol:</strong></p>"
+    },
+    {
+     "type": "text",
+     "html": "<ol>\n<li><strong>Symbol:</strong> P = probability function, [] = denotes a set/outcome</li>\n<li><strong>Plain English:</strong> Count how many ways the event can happen. Divide by total possible outcomes.</li>\n<li><strong>Derivation:</strong> A die has 6 faces. \"Roll a 4\" is 1 favorable face. P = 1/6 ≈ 0.167.</li>\n<li><strong>Numerical example:</strong> Two dice sum to 7 in 6 ways out of 36: P(7) = 6/36 = 1/6 ≈ 0.167.</li>\n<li><strong>Intuition:</strong> Probability is the \"long-run frequency\" — roll a die a million times and ~16.67% will be 4s.</li>\n</ol>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"fn\">print</span>(<span class=\"str\">f'P(roll 4 on fair die) = 1/6 = {1/6:.4f}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'P(sum=7 on two dice) = 6/36 = {6/36:.4f}'</span>)</code></pre>",
+     "source": "print(f'P(roll 4 on fair die) = 1/6 = {1/6:.4f}')\nprint(f'P(sum=7 on two dice) = 6/36 = {6/36:.4f}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">P(roll 4 on fair die) = 1/6 = 0.1667\nP(sum=7 on two dice) = 6/36 = 0.1667</span></pre>",
+     "source": "P(roll 4 on fair die) = 1/6 = 0.1667\nP(sum=7 on two dice) = 6/36 = 0.1667"
+    }
+   ]
+  },
+  {
+   "id": "simulation",
+   "title": "Simulation — When Theory Meets Reality",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>The most powerful way to build intuition: simulate it. Roll dice a million times and watch the frequencies converge to the theoretical probabilities. This is the <strong>Law of Large Numbers</strong> in action.</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">import</span> numpy <span class=\"kw\">as</span> np\n<span class=\"kw\">rng</span> = np.random.default_rng(<span class=\"num\">42</span>)\n\n<span class=\"cm\"># 600,000 dice rolls</span>\n<span class=\"kw\">rolls</span> = rng.<span class=\"fn\">integers</span>(<span class=\"num\">1</span>, <span class=\"num\">7</span>, size=<span class=\"num\">600_000</span>)\n<span class=\"kw\">counts</span> = np.<span class=\"fn\">bincount</span>(rolls)[<span class=\"num\">1</span>:]  <span class=\"cm\"># count each face</span>\n<span class=\"kw\">for</span> face, c <span class=\"kw\">in</span> <span class=\"fn\">enumerate</span>(counts, <span class=\"num\">1</span>):\n    <span class=\"fn\">print</span>(<span class=\"str\">f'  {face}: {c:&gt;6} ({c/600_000:.4f})  theory=0.1667'</span>)</code></pre>",
+     "source": "import numpy as np\nrng = np.random.default_rng(42)\n\n# 600,000 dice rolls\nrolls = rng.integers(1, 7, size=600_000)\ncounts = np.bincount(rolls)[1:]  # count each face\nfor face, c in enumerate(counts, 1):\n    print(f'  {face}: {c:>6} ({c/600_000:.4f})  theory=0.1667')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">600,000 dice rolls, frequency of each face:\n  1: 100082 (0.1668)  theory=0.1667\n  2:  99989 (0.1666)  theory=0.1667\n  3:  99862 (0.1664)  theory=0.1667\n  4: 100132 (0.1669)  theory=0.1667\n  5: 100276 (0.1671)  theory=0.1667\n  6:  99659 (0.1661)  theory=0.1667</span></pre>",
+     "source": "600,000 dice rolls, frequency of each face:\n  1: 100082 (0.1668)  theory=0.1667\n  2:  99989 (0.1666)  theory=0.1667\n  3:  99862 (0.1664)  theory=0.1667\n  4: 100132 (0.1669)  theory=0.1667\n  5: 100276 (0.1671)  theory=0.1667\n  6:  99659 (0.1661)  theory=0.1667"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> The empirical frequencies (0.1668, 0.1666, ...) hug the theoretical value (0.1667) but don't hit it exactly. That gap is <em>statistical noise</em>. The more samples you collect, the tighter the hug. This is why neural networks need lots of training data — small datasets are noisy, large datasets converge to the truth.\n</div>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>The sum of two dice</strong> has a famous triangular distribution (7 is most likely):</p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Sum distribution (600k rolls each):\n  sum= 2: empirical=0.0281  theory=0.0278\n  sum= 3: empirical=0.0552  theory=0.0556\n  sum= 4: empirical=0.0834  theory=0.0833\n  sum= 5: empirical=0.1105  theory=0.1111\n  sum= 6: empirical=0.1391  theory=0.1389\n  sum= 7: empirical=0.1675  theory=0.1667  ← peak\n  sum= 8: empirical=0.1389  theory=0.1389\n  ...</span></pre>",
+     "source": "Sum distribution (600k rolls each):\n  sum= 2: empirical=0.0281  theory=0.0278\n  sum= 3: empirical=0.0552  theory=0.0556\n  sum= 4: empirical=0.0834  theory=0.0833\n  sum= 5: empirical=0.1105  theory=0.1111\n  sum= 6: empirical=0.1391  theory=0.1389\n  sum= 7: empirical=0.1675  theory=0.1667  ← peak\n  sum= 8: empirical=0.1389  theory=0.1389\n  ..."
+    }
+   ]
+  },
+  {
+   "id": "expected",
+   "title": "Expected Value — The Long-Run Average",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p><strong>Formula:</strong> E[X] = Σ (value × probability) — sum over all outcomes of (value times its probability)</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>5-step protocol:</strong></p>"
+    },
+    {
+     "type": "text",
+     "html": "<ol>\n<li><strong>Symbol:</strong> E[] = expectation operator, Σ = sum, × = multiply</li>\n<li><strong>Plain English:</strong> Weight each possible value by how likely it is, sum them up. This is the average you'd get after infinite trials.</li>\n<li><strong>Derivation:</strong> Fair die: E = 1×(1/6) + 2×(1/6) + … + 6×(1/6) = 21/6 = 3.5.</li>\n<li><strong>Numerical example:</strong> E[die] = 3.5. Note: you can never roll a 3.5 — it's the average, not a possible outcome.</li>\n<li><strong>Intuition:</strong> Expected value is the \"center of mass\" of the distribution.</li>\n</ol>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">values</span> = np.<span class=\"fn\">arange</span>(<span class=\"num\">1</span>, <span class=\"num\">7</span>)\n<span class=\"kw\">probs</span> = np.<span class=\"fn\">ones</span>(<span class=\"num\">6</span>) / <span class=\"num\">6</span>\n<span class=\"kw\">E_die</span> = np.<span class=\"fn\">sum</span>(values * probs)\n<span class=\"fn\">print</span>(<span class=\"str\">f'E[die] = {E_die:.2f}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'Sample mean of 600k rolls: {rolls.mean():.4f}'</span>)</code></pre>",
+     "source": "values = np.arange(1, 7)\nprobs = np.ones(6) / 6\nE_die = np.sum(values * probs)\nprint(f'E[die] = {E_die:.2f}')\nprint(f'Sample mean of 600k rolls: {rolls.mean():.4f}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Fair die: E[X] = 3.50\nSample mean of 600k rolls: 3.4992</span></pre>",
+     "source": "Fair die: E[X] = 3.50\nSample mean of 600k rolls: 3.4992"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Key insight:</strong> The expected value (3.5) is never an actual outcome — you can't roll a 3.5. Expected value is an <em>average</em>, not a prediction. In ML, the expected loss (average over the data distribution) is what we minimize, even though no single training example achieves it.\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Bernoulli Distribution — The Coin Flip</h3>\n<p>A Bernoulli random variable is 1 with probability p and 0 with probability (1−p). It's the simplest distribution — one parameter. E[X] = p, Var[X] = p(1−p). Neural network <strong>binary classifiers</strong> output a Bernoulli parameter (the probability of \"yes\").</p>\n</div>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">p</span> = <span class=\"num\">0.3</span>  <span class=\"cm\"># biased coin</span>\n<span class=\"fn\">print</span>(<span class=\"str\">f'E[X] = p = {p}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'Var[X] = p(1-p) = {p*(1-p):.2f}'</span>)\n<span class=\"kw\">samples</span> = rng.<span class=\"fn\">choice</span>([<span class=\"num\">0</span>, <span class=\"num\">1</span>], size=<span class=\"num\">10000</span>, p=[<span class=\"num\">1</span>-p, p])\n<span class=\"fn\">print</span>(<span class=\"str\">f'Empirical mean of 10k samples: {samples.mean():.4f}'</span>)</code></pre>",
+     "source": "p = 0.3  # biased coin\nprint(f'E[X] = p = {p}')\nprint(f'Var[X] = p(1-p) = {p*(1-p):.2f}')\nsamples = rng.choice([0, 1], size=10000, p=[1-p, p])\nprint(f'Empirical mean of 10k samples: {samples.mean():.4f}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">E[X] = p = 0.3\nVar[X] = p(1-p) = 0.21\nEmpirical mean of 10k samples: 0.2981</span></pre>",
+     "source": "E[X] = p = 0.3\nVar[X] = p(1-p) = 0.21\nEmpirical mean of 10k samples: 0.2981"
+    }
+   ]
+  },
+  {
+   "id": "normal",
+   "title": "The Normal Distribution — The Bell Curve",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>The normal (Gaussian) distribution is the most important distribution in statistics and appears everywhere in ML: weight initialization, noise modeling, and the Central Limit Theorem.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Formula (PDF):</strong> f(x) = (1 / (σ√(2π))) · exp(−(x−μ)² / (2σ²))</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>5-step protocol:</strong></p>"
+    },
+    {
+     "type": "text",
+     "html": "<ol>\n<li><strong>Symbol table:</strong> μ = mean (center), σ = standard deviation (spread), π ≈ 3.14159, exp = e^x, √ = square root</li>\n<li><strong>Plain English:</strong> A bell-shaped curve centered at μ, with width controlled by σ. The peak height is 1/(σ√(2π)).</li>\n<li><strong>Derivation:</strong> The exponent −(x−μ)²/(2σ²) is always ≤ 0, so exp of it is ≤ 1. The curve peaks at x=μ and falls off symmetrically.</li>\n<li><strong>Numerical example:</strong> For μ=0, σ=1: peak f(0) = 1/√(2π) ≈ 0.3989. ~68% of mass within ±1σ.</li>\n<li><strong>Intuition:</strong> The normal distribution is \"the shape things settle into when you add up many independent random effects\" (Central Limit Theorem).</li>\n</ol>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">mu</span>, <span class=\"kw\">sigma</span> = <span class=\"num\">5.0</span>, <span class=\"num\">2.0</span>\n<span class=\"kw\">samples</span> = rng.<span class=\"fn\">normal</span>(mu, sigma, size=<span class=\"num\">100_000</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'Normal(mu={mu}, sigma={sigma}), 100k samples:'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'  sample mean = {samples.mean():.4f}  (theory: {mu})'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'  sample std  = {samples.std():.4f}  (theory: {sigma})'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'  % within 1 sigma = {np.mean(np.abs(samples-mu)&lt;sigma)*100:.2f}% (theory: 68.27%)'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'  % within 2 sigma = {np.mean(np.abs(samples-mu)&lt;2*sigma)*100:.2f}% (theory: 95.45%)'</span>)</code></pre>",
+     "source": "mu, sigma = 5.0, 2.0\nsamples = rng.normal(mu, sigma, size=100_000)\nprint(f'Normal(mu={mu}, sigma={sigma}), 100k samples:')\nprint(f'  sample mean = {samples.mean():.4f}  (theory: {mu})')\nprint(f'  sample std  = {samples.std():.4f}  (theory: {sigma})')\nprint(f'  % within 1 sigma = {np.mean(np.abs(samples-mu)<sigma)*100:.2f}% (theory: 68.27%)')\nprint(f'  % within 2 sigma = {np.mean(np.abs(samples-mu)<2*sigma)*100:.2f}% (theory: 95.45%)')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">Normal(mu=5.0, sigma=2.0), 100k samples:\n  sample mean = 5.0167  (theory: 5.0)\n  sample std  = 1.9972  (theory: 2.0)\n  % within 1 sigma = 68.36% (theory: 68.27%)\n  % within 2 sigma = 95.48% (theory: 95.45%)</span></pre>",
+     "source": "Normal(mu=5.0, sigma=2.0), 100k samples:\n  sample mean = 5.0167  (theory: 5.0)\n  sample std  = 1.9972  (theory: 2.0)\n  % within 1 sigma = 68.36% (theory: 68.27%)\n  % within 2 sigma = 95.48% (theory: 95.45%)"
+    },
+    {
+     "type": "mental_model",
+     "html": "<div class=\"mental-model\">\n<strong>Mental Model:</strong> The \"68-95\" rule: ~68% of a normal distribution lies within 1 standard deviation of the mean, ~95% within 2. When we initialize neural network weights, we sample from a normal distribution scaled so that activations stay within a healthy range. Too wide → exploding activations; too narrow → vanishing signal.\n</div>"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Standardization (z-score):</strong> To compare values from different distributions, convert to z-scores: <code>z = (x − μ) / σ</code>. This tells you \"how many standard deviations above/below the mean.\" A z-score of 2 means \"unusually high.\" In ML, we standardize input features before training so the network sees a consistent scale.\n</div>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">x</span> = <span class=\"num\">7.0</span>\n<span class=\"kw\">mu</span>, <span class=\"kw\">sigma</span> = <span class=\"num\">5.0</span>, <span class=\"num\">2.0</span>\n<span class=\"kw\">z</span> = (x - mu) / sigma\n<span class=\"fn\">print</span>(<span class=\"str\">f'x={x}, mu={mu}, sigma={sigma} -&gt; z = {z:.1f}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'7 is {z:.1f} standard deviations above the mean.'</span>)</code></pre>",
+     "source": "x = 7.0\nmu, sigma = 5.0, 2.0\nz = (x - mu) / sigma\nprint(f'x={x}, mu={mu}, sigma={sigma} -> z = {z:.1f}')\nprint(f'7 is {z:.1f} standard deviations above the mean.')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">z = 1.0\n7 is 1.0 standard deviations above the mean.</span></pre>",
+     "source": "z = 1.0\n7 is 1.0 standard deviations above the mean."
+    }
+   ]
+  },
+  {
+   "id": "softmax",
+   "title": "Softmax — From Scores to Probabilities",
+   "blocks": [
+    {
+     "type": "text",
+     "html": "<p>Neural network classifiers output raw \"logits\" (scores). <strong>Softmax</strong> converts them to a probability distribution that sums to 1. It's the final layer of nearly every classifier.</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Formula:</strong> softmax(zᵢ) = exp(zᵢ) / Σⱼ exp(zⱼ)</p>"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>5-step protocol:</strong></p>"
+    },
+    {
+     "type": "text",
+     "html": "<ol>\n<li><strong>Symbol:</strong> zᵢ = logit (raw score) for class i, exp = e^x, Σⱼ = sum over all classes</li>\n<li><strong>Plain English:</strong> Exponentiate each score, then divide by the sum of all exponentials. Higher scores get more probability.</li>\n<li><strong>Derivation:</strong> exp makes everything positive. Dividing by the sum normalizes to a probability distribution (sums to 1).</li>\n<li><strong>Numerical example:</strong> logits [2, 1, 0.1] → softmax [0.659, 0.242, 0.099]. The highest logit (2) gets 66%.</li>\n<li><strong>Intuition:</strong> Softmax is a \"soft\" version of argmax — instead of picking one winner, it distributes probability weighted by the scores.</li>\n</ol>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><code><span class=\"kw\">logits</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">2.0</span>, <span class=\"num\">1.0</span>, <span class=\"num\">0.1</span>])\n<span class=\"kw\">exp_naive</span> = np.<span class=\"fn\">exp</span>(logits)\n<span class=\"kw\">softmax_naive</span> = exp_naive / np.<span class=\"fn\">sum</span>(exp_naive)\n<span class=\"fn\">print</span>(<span class=\"str\">f'softmax (naive) = {softmax_naive}'</span>)\n<span class=\"fn\">print</span>(<span class=\"str\">f'  sum = {softmax_naive.sum():.6f}'</span>)</code></pre>",
+     "source": "logits = np.array([2.0, 1.0, 0.1])\nexp_naive = np.exp(logits)\nsoftmax_naive = exp_naive / np.sum(exp_naive)\nprint(f'softmax (naive) = {softmax_naive}')\nprint(f'  sum = {softmax_naive.sum():.6f}')"
+    },
+    {
+     "type": "text",
+     "html": "<p><strong>Real output:</strong></p>"
+    },
+    {
+     "type": "code",
+     "html": "<pre><span class=\"cm\">softmax (naive) = [0.659 0.242 0.099]\n  sum = 1.000000</span></pre>",
+     "source": "softmax (naive) = [0.659 0.242 0.099]\n  sum = 1.000000"
+    },
+    {
+     "type": "warning",
+     "html": "<div class=\"warning-box\">\n<strong>Critical Edge Case — Numerical Overflow!</strong> If logits are large (e.g., 1000), <code>exp(1000) = inf</code>. The naive softmax produces <code>nan</code>. The fix is the <strong>max-subtraction trick</strong>: subtract the largest logit before exponentiating. This doesn't change the result mathematically (it cancels in the ratio) but keeps numbers finite.\n\n<pre><code><span class=\"cm\"># The overflow problem:</span>\n<span class=\"kw\">big_logits</span> = np.<span class=\"fn\">array</span>([<span class=\"num\">1000.</span>, <span class=\"num\">1001.</span>, <span class=\"num\">1002.</span>])\n<span class=\"cm\"># np.exp(1000) = inf  -- overflow!</span>\n\n<span class=\"cm\"># The fix: subtract max first</span>\n<span class=\"kw\">shifted</span> = big_logits - big_logits.<span class=\"fn\">max</span>()\n<span class=\"kw\">exp_stable</span> = np.<span class=\"fn\">exp</span>(shifted)\n<span class=\"kw\">softmax_stable</span> = exp_stable / exp_stable.<span class=\"fn\">sum</span>()</code></pre>\n\n<p><strong>Real output:</strong></p>\n<pre><span class=\"cm\">big logits = [1000. 1001. 1002.]\n  np.exp(1000) = [inf inf inf]  ← overflow!\n  stable softmax = [0.090 0.245 0.665]  ← correct!</span></pre>\n</div>"
+    },
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>Cross-Entropy — The Loss That Pairs With Softmax</h3>\n<p>When the output layer is softmax, the matching loss function is <strong>cross-entropy</strong>: <code>L = −Σ yᵢ log(pᵢ)</code>. It measures the \"surprise\" — how unlikely the true class was under the predicted distribution. We'll use this in every classifier from Lesson 0007 onward. The combination softmax + cross-entropy has a beautifully simple gradient: <code>dL/dz = p − y</code> (prediction minus truth).</p>\n</div>"
+    }
+   ]
+  },
+  {
+   "id": "quiz",
+   "title": "🎯 Knowledge Check",
+   "blocks": []
+  },
+  {
+   "id": "next-steps",
+   "title": "🚀 What's Next",
+   "blocks": [
+    {
+     "type": "concept",
+     "html": "<div class=\"concept-card\">\n<h3>You now speak probability. Next (Module 5: Optimization), you'll combine calculus + probability to learn:</h3>\n<ul>\n<li>Gradient descent — walking downhill on the loss surface</li>\n<li>The learning rate — the most important hyperparameter</li>\n<li>What goes wrong: too slow, too fast, divergence</li>\n<li>Stochastic gradient descent (SGD) — training on mini-batches</li>\n</ul>\n</div>"
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "category": "Q1 — Expected Value",
+   "question": "A fair 6-sided die has expected value E[X] = 3.5. Which statement is correct?",
+   "options": [
+    "You will roll a 3.5 about half the time",
+    "If you roll the die many times and average the results, the average approaches 3.5",
+    "3.5 is the most likely single outcome",
+    "The expected value is wrong because you can't roll a 3.5"
+   ],
+   "correct": 1,
+   "explain": "Expected value is the long-run average, not a likely single outcome. You can never roll a 3.5, but if you roll 10,000 times and average, you'll get ≈ 3.5 (Law of Large Numbers). The expected value is the \"center of mass\" of the distribution — a summary statistic, not a prediction.",
+   "explain_html": "\nExpected value is the <em>long-run average</em>, not a likely single outcome. You can never roll a 3.5, but if you roll 10,000 times and average, you'll get ≈ 3.5 (Law of Large Numbers). The expected value is the \"center of mass\" of the distribution — a summary statistic, not a prediction.\n"
+  },
+  {
+   "category": "Q2 — Normal Distribution",
+   "question": "A normal distribution has μ=100 and σ=15 (like IQ scores). Approximately what percentage of values fall between 85 and 115 (i.e., within 1σ)?",
+   "options": [
+    "About 50%",
+    "About 68%",
+    "About 95%",
+    "About 99%"
+   ],
+   "correct": 1,
+   "explain": "The 68-95-99.7 rule: ~68% of a normal distribution lies within ±1σ of the mean. 85 = 100−15 = μ−σ, and 115 = μ+σ. So the range [85, 115] is exactly ±1σ. Our simulation confirmed 68.36% — matching the theoretical 68.27%.",
+   "explain_html": "\nThe 68-95-99.7 rule: ~68% of a normal distribution lies within ±1σ of the mean. 85 = 100−15 = μ−σ, and 115 = μ+σ. So the range [85, 115] is exactly ±1σ. Our simulation confirmed 68.36% — matching the theoretical 68.27%.\n"
+  },
+  {
+   "category": "Q3 — Softmax",
+   "question": "Logits [3, 1, 0] are fed to softmax. Roughly what probability does the class with logit 3 get?",
+   "options": [
+    "Exactly 1/3 (uniform)",
+    "100% (it's the largest)",
+    "About 84-88% (high, but not certain)",
+    "About 50%"
+   ],
+   "correct": 2,
+   "explain": "exp(3)≈20.1, exp(1)≈2.7, exp(0)=1. Sum≈23.8. So softmax(3)=20.1/23.8≈0.844 ≈ 84%. Softmax is \"soft argmax\" — it favors the largest but doesn't commit fully. As the gap between the top logit and others grows, softmax approaches 100% for the winner.",
+   "explain_html": "\nexp(3)≈20.1, exp(1)≈2.7, exp(0)=1. Sum≈23.8. So softmax(3)=20.1/23.8≈0.844 ≈ 84%. Softmax is \"soft argmax\" — it favors the largest but doesn't commit fully. As the gap between the top logit and others grows, softmax approaches 100% for the winner.\n"
+  },
+  {
+   "category": "Q4 — Numerical Stability",
+   "question": "Why does naive exp(logits) / sum(exp(logits)) fail when logits = [1000, 1001, 1002]?",
+   "options": [
+    "The sum is zero, causing division by zero",
+    "exp(1000) overflows to inf, producing nan",
+    "Softmax isn't defined for values above 100",
+    "The probabilities don't sum to 1 for large logits"
+   ],
+   "correct": 1,
+   "explain": "exp(1000) is astronomically large — far beyond what a 64-bit float can represent. It overflows to inf, and inf/inf = nan. The fix is to subtract max(logits) first: exp(z - max(z)) / sum(exp(z - max(z))). This is mathematically identical but numerically safe. Always do this in real code.",
+   "explain_html": "\n<code>exp(1000)</code> is astronomically large — far beyond what a 64-bit float can represent. It overflows to <code>inf</code>, and <code>inf/inf = nan</code>. The fix is to subtract <code>max(logits)</code> first: <code>exp(z - max(z)) / sum(exp(z - max(z)))</code>. This is mathematically identical but numerically safe. Always do this in real code.\n"
+  },
+  {
+   "category": "Q5 — System Thinking",
+   "question": "A neural network outputs softmax probabilities [0.7, 0.2, 0.1] for 3 classes. The true label is class 0. If you train with cross-entropy loss, what happens to the probability of class 0?",
+   "options": [
+    "It stays at 0.7 — softmax always sums to 1",
+    "It decreases — the network becomes less confident",
+    "It increases toward 1.0 — training pushes the predicted distribution to match the true label",
+    "It oscillates randomly — probabilities are unstable"
+   ],
+   "correct": 2,
+   "explain": "Cross-entropy loss rewards making the true class's probability high. Gradient descent adjusts weights so that softmax outputs increasingly concentrate probability on the correct class. The target distribution for class 0 is [1, 0, 0] (one-hot), so training drives the prediction toward [1, 0, 0]. \"Learning\" = making the output distribution match the true distribution.",
+   "explain_html": "\nCross-entropy loss rewards making the true class's probability high. Gradient descent adjusts weights so that softmax outputs increasingly concentrate probability on the correct class. The target distribution for class 0 is [1, 0, 0] (one-hot), so training drives the prediction toward [1, 0, 0]. \"Learning\" = making the output distribution match the true distribution.\n"
+  }
+ ],
+ "prev": null,
+ "next": null,
+ "repairs": [
+  "<sigma)*100:.2f}% (theory: 68.27%)'</span>"
+ ],
+ "file": "0005-probability-distributions.html",
+ "heading": "📚 Module 4, Lesson 0005: Probability & Distributions"
+}
