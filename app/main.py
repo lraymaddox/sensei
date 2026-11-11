@@ -272,7 +272,7 @@ async def drive_file(lesson_id: str, part: str):
         raise HTTPException(404, "This lesson's file is missing from the synced Drive folder.")
     if part == "page":
         return FileResponse(path, media_type="text/html", headers=PAGE_HEADERS)
-    return FileResponse(path, media_type="audio/ogg")
+    return FileResponse(path, media_type=drive.AUDIO_TYPES[path.suffix])
 
 
 @app.get("/api/lessons/{lesson_id}/report")

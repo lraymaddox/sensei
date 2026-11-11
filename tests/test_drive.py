@@ -59,3 +59,18 @@ def test_file_lookup_stays_inside_the_folder(tmp_path):
     assert drive.file_in(root, "/etc/hosts") is None
     assert drive.file_in(root, "T/missing.html") is None
     assert drive.file_in(root, "T") is None
+
+
+def test_m4a_recording_is_preferred_because_iphones_cannot_play_opus(tmp_path):
+    page = make(tmp_path, "T/a.html")
+    make(tmp_path, "T/b.html")
+    page.with_suffix(".m4a").write_bytes(b"ftyp")
+    a, b = drive.lessons(tmp_path)
+    assert (a["doc"]["audio"], b["doc"]["audio"]) == ("T/a.m4a", "T/b.opus")
+    assert (drive.AUDIO_TYPES[".m4a"], drive.AUDIO_TYPES[".opus"]) == ("audio/mp4", "audio/ogg")
+
+
+def test_m4a_alone_is_enough_for_a_lesson(tmp_path):
+    page = make(tmp_path, "T/a.html", audio=False)
+    page.with_suffix(".m4a").write_bytes(b"ftyp")
+    assert [d["doc"]["audio"] for d in drive.lessons(tmp_path)] == ["T/a.m4a"]
