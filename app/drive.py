@@ -4,7 +4,8 @@
 lesson page (name.html) with its recording beside it (name.opus, plus the
 name.m4a copy the script makes so the recording plays on iPhones). The app
 loads every pair at startup as a lesson of kind 'audio'. The page is shown as
-it was written, so nothing here parses or rewrites its content.
+it was written; the only addition is the script that highlights the passage
+being spoken (static/follow.js), using the timing in name.cues.json.
 """
 import html
 import os
@@ -34,6 +35,8 @@ def lessons(root):
         title = title or page.stem
         doc = {"title": title, "track": rel.parent.name, "page": rel.as_posix(),
                "audio": audio.relative_to(root).as_posix()}
+        if page.with_suffix(".cues.json").is_file():  # follow-along timing, made by app/align.py
+            doc["cues"] = rel.with_suffix(".cues.json").as_posix()
         # The id comes from the path, so a lesson keeps its link when the folder is synced again.
         found.append({"id": uuid.uuid5(NAMESPACE, doc["page"]), "title": title, "doc": doc})
     return found
@@ -44,6 +47,18 @@ def file_in(root, rel):
     root = Path(root).resolve()
     path = (root / rel).resolve()
     return path if path.is_relative_to(root) and path.is_file() else None
+
+
+def page_with_script(source, script, nonce):
+    """A lesson page with the follow-along script added, and the headers that keep everything else inert.
+
+    The page is someone's hand-written HTML. It gets no access to the app (a sandbox without
+    same-origin), and the only script allowed to run in it is the one carrying this response's nonce.
+    """
+    policy = ("sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+              f"script-src 'nonce-{nonce}'")
+    return (f'{source}\n<script nonce="{nonce}">{script}</script>',
+            {"Content-Security-Policy": policy, "X-Content-Type-Options": "nosniff"})
 
 
 async def load():
