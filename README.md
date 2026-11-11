@@ -38,6 +38,12 @@ the app. It also makes an `.m4a` copy of each recording with ffmpeg, because
 iPhones cannot play Opus. It needs Google Drive for Desktop; the folder is
 about 3 GB with the copies and is not committed.
 
+While a recording plays, the passage being spoken is highlighted on the page
+and kept in view (**Follow along** turns the scrolling off). The timing comes
+from transcribing each recording once with `mlx_whisper` during the sync and
+matching the transcript to the page; the results are saved beside the
+recording, so only new recordings are transcribed on later syncs.
+
 ## Layout
 
 | Path | What |
@@ -52,6 +58,7 @@ about 3 GB with the copies and is not committed.
 | `app/sandbox.py`, `sandbox/` | Client and container that run lesson code |
 | `app/learner.py` | Learner profile and learning records |
 | `app/drive.py`, `scripts/sync-drive-lessons.sh` | Audio lessons synced from Google Drive |
+| `app/align.py`, `app/static/follow.js` | Follow-along timing for recordings, and the highlighting in the lesson page |
 | `app/board.py` | Board geometry, cue timeline, sync checks |
 | `app/providers.py`, `app/mock.py` | Model and voice providers; the no-key demo provider |
 | `app/static/` | Library, reading view, player, reports, model settings |

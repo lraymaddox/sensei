@@ -1,13 +1,14 @@
 """HTTP API and static player."""
 import io
 import re
+import secrets
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -256,22 +257,21 @@ async def audio(lesson_id: str, name: str):
     return FileResponse(path, media_type="audio/wav" if name.endswith("wav") else "audio/mpeg")
 
 
-# The page is someone's hand-written HTML, so the browser is told to treat it as an inert document.
-PAGE_HEADERS = {"Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:",
-                "X-Content-Type-Options": "nosniff"}
-
-
 @app.get("/api/lessons/{lesson_id}/drive/{part}")
 async def drive_file(lesson_id: str, part: str):
-    """The page or the recording of an audio lesson synced from Drive."""
+    """The page, the recording or the follow-along timing of an audio lesson synced from Drive."""
     row = await _lesson(lesson_id)
-    if row["kind"] != "audio" or part not in ("page", "audio"):
+    if row["kind"] != "audio" or part not in ("page", "audio", "cues") or part not in row["doc"]:
         raise HTTPException(404)
     path = drive.file_in(drive.DIR, row["doc"][part])
     if not path:
         raise HTTPException(404, "This lesson's file is missing from the synced Drive folder.")
     if part == "page":
-        return FileResponse(path, media_type="text/html", headers=PAGE_HEADERS)
+        body, headers = drive.page_with_script(path.read_text(errors="replace"), (STATIC / "follow.js").read_text(),
+                                               secrets.token_urlsafe(16))
+        return HTMLResponse(body, headers=headers)
+    if part == "cues":
+        return FileResponse(path, media_type="application/json")
     return FileResponse(path, media_type=drive.AUDIO_TYPES[path.suffix])
 
 

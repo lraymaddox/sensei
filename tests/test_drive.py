@@ -74,3 +74,19 @@ def test_m4a_alone_is_enough_for_a_lesson(tmp_path):
     page = make(tmp_path, "T/a.html", audio=False)
     page.with_suffix(".m4a").write_bytes(b"ftyp")
     assert [d["doc"]["audio"] for d in drive.lessons(tmp_path)] == ["T/a.m4a"]
+
+
+def test_lesson_names_its_follow_along_timing_only_when_there_is_some(tmp_path):
+    page = make(tmp_path, "T/a.html")
+    make(tmp_path, "T/b.html")
+    page.with_suffix(".cues.json").write_text('{"segments": 1, "cues": [[0.0, 0, 2]]}')
+    a, b = drive.lessons(tmp_path)
+    assert a["doc"]["cues"] == "T/a.cues.json" and "cues" not in b["doc"]
+
+
+def test_lesson_page_is_sent_with_the_follow_script_as_the_only_script_allowed_to_run():
+    body, headers = drive.page_with_script("<html><body><p>Hi</p><script>alert(1)</script></body></html>", "SCRIPT()", "n0nce")
+    assert body.endswith('<script nonce="n0nce">SCRIPT()</script>')
+    policy = headers["Content-Security-Policy"]
+    assert "sandbox allow-scripts;" in policy and "script-src 'nonce-n0nce'" in policy and "default-src 'none'" in policy
+    assert "allow-same-origin" not in policy and "unsafe-inline' 'nonce" not in policy

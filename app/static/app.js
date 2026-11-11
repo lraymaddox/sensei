@@ -123,14 +123,24 @@ function audioLesson(L) {
     onerror: () => note.replaceChildren(msg('This recording could not be played. If it is still an Opus file, run scripts/sync-drive-lessons.sh to make a copy every browser can play.')) });
   const speed = h('select', { 'aria-label': 'Playback speed', onchange: () => { audio.playbackRate = Number(speed.value); } },
     [0.75, 1, 1.25, 1.5, 2].map((v) => h('option', { value: v, selected: v === 1 }, v + '×')));
-  // The page is shown in a frame with no permissions: it cannot run scripts or reach the app.
+  // The page is shown in a frame that cannot reach the app. The only script that runs in it is the
+  // server's follow-along script (static/follow.js), which this view tells what is being spoken.
   const page = h('iframe', { class: 'drivepage', title: 'Lesson page', src: base + 'page' });
-  page.setAttribute('sandbox', '');
+  page.setAttribute('sandbox', 'allow-scripts');
+  const tell = (m) => { if (page.contentWindow) page.contentWindow.postMessage(m, '*'); };
+  const follow = h('input', { type: 'checkbox', checked: true, onchange: () => tell({ follow: follow.checked, time: audio.currentTime }) });
+  const followBox = h('label', { class: 'check', hidden: true }, follow, 'Follow along');
+  let cues = null, pageReady = false;
+  const start = () => { if (cues && pageReady) { followBox.hidden = false; tell({ cues, follow: follow.checked, time: audio.currentTime }); } };
+  const onMessage = (e) => { if (e.source === page.contentWindow && e.data && e.data.ready) { pageReady = true; start(); } };
+  window.addEventListener('message', onMessage);
+  if (L.doc.cues) api('/lessons/' + L.id + '/drive/cues').then((c) => { cues = c.cues; start(); }).catch(() => {}); // no timing: the lesson still plays
+  audio.ontimeupdate = audio.onseeked = () => { if (cues) tell({ time: audio.currentTime }); };
   view.replaceChildren(h('div', { class: 'narrow' },
     h('div', { class: 'row' }, h('h1', { class: 'grow' }, L.title), h('a', { href: '#/' }, 'Library')),
     L.doc.track ? h('div', { class: 'muted' }, L.doc.track) : null,
-    h('div', { class: 'card' }, h('div', { class: 'row' }, audio, speed), note), page));
-  cleanup = () => { audio.pause(); audio.removeAttribute('src'); };
+    h('div', { class: 'card' }, h('div', { class: 'row' }, audio, speed, followBox), note), page));
+  cleanup = () => { window.removeEventListener('message', onMessage); audio.pause(); audio.removeAttribute('src'); };
   window.scrollTo(0, 0);
 }
 
