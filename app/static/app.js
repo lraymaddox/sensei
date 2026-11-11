@@ -120,7 +120,7 @@ function audioLesson(L) {
   const base = '/api/lessons/' + L.id + '/drive/';
   const note = h('div');
   const audio = h('audio', { controls: true, preload: 'metadata', src: base + 'audio', class: 'recording',
-    onerror: () => note.replaceChildren(msg('This recording could not be played. It is an Opus file, which older browsers do not support.')) });
+    onerror: () => note.replaceChildren(msg('This recording could not be played. If it is still an Opus file, run scripts/sync-drive-lessons.sh to make a copy every browser can play.')) });
   const speed = h('select', { 'aria-label': 'Playback speed', onchange: () => { audio.playbackRate = Number(speed.value); } },
     [0.75, 1, 1.25, 1.5, 2].map((v) => h('option', { value: v, selected: v === 1 }, v + '×')));
   // The page is shown in a frame with no permissions: it cannot run scripts or reach the app.

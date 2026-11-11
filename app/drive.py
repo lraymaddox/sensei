@@ -1,7 +1,8 @@
 """Audio lessons made outside the app and kept in Google Drive.
 
 `scripts/sync-drive-lessons.sh` copies them into drive-lessons/ as pairs: a
-lesson page (name.html) with its recording beside it (name.opus). The app
+lesson page (name.html) with its recording beside it (name.opus, plus the
+name.m4a copy the script makes so the recording plays on iPhones). The app
 loads every pair at startup as a lesson of kind 'audio'. The page is shown as
 it was written, so nothing here parses or rewrites its content.
 """
@@ -14,7 +15,8 @@ from pathlib import Path
 from . import db, learner
 
 DIR = Path(os.environ.get("DRIVE_LESSONS_DIR", learner.ROOT / "drive-lessons"))
-AUDIO_SUFFIX = ".opus"
+# In order of preference: iPhones cannot play Opus, so the sync script also makes an .m4a copy.
+AUDIO_TYPES = {".m4a": "audio/mp4", ".opus": "audio/ogg"}
 NAMESPACE = uuid.UUID("5e15e15e-0000-4000-8000-000000000001")
 TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.S | re.I)
 
@@ -23,14 +25,15 @@ def lessons(root):
     """One entry per page that has a recording beside it, ordered by folder then file name."""
     found = []
     for page in sorted(Path(root).rglob("*.html")):
-        if not page.with_suffix(AUDIO_SUFFIX).is_file():
+        audio = next((page.with_suffix(s) for s in AUDIO_TYPES if page.with_suffix(s).is_file()), None)
+        if not audio:
             continue
         rel = page.relative_to(root)
         m = TITLE.search(page.read_text(errors="replace"))
         title = re.sub(r"\s+", " ", html.unescape(m.group(1))).strip() if m else ""
         title = title or page.stem
         doc = {"title": title, "track": rel.parent.name, "page": rel.as_posix(),
-               "audio": rel.with_suffix(AUDIO_SUFFIX).as_posix()}
+               "audio": audio.relative_to(root).as_posix()}
         # The id comes from the path, so a lesson keeps its link when the folder is synced again.
         found.append({"id": uuid.uuid5(NAMESPACE, doc["page"]), "title": title, "doc": doc})
     return found

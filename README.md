@@ -34,8 +34,9 @@ written to `learning-records/`.
 `Audio Learning Lessons` (a page and an `.opus` recording per lesson) appear
 in the library under **Audio lessons**. Run `scripts/sync-drive-lessons.sh` on
 the computer that runs Sensei to copy them into `drive-lessons/` and reload
-the app. It needs Google Drive for Desktop; the folder is about 1.5 GB and is
-not committed.
+the app. It also makes an `.m4a` copy of each recording with ffmpeg, because
+iPhones cannot play Opus. It needs Google Drive for Desktop; the folder is
+about 3 GB with the copies and is not committed.
 
 ## Layout
 
