@@ -52,7 +52,7 @@ async function home() {
     try { const r = await api('/lessons', { method: 'POST', body: fd }); location.hash = '#/lesson/' + r.id; }
     catch (e) { note.replaceChildren(msg(e.message)); go.disabled = false; }
   } }, 'Generate lesson');
-  const course = h('div', { class: 'list' }), others = h('div', { class: 'list' });
+  const course = h('div', { class: 'list' }), others = h('div', { class: 'list' }), listen = h('div', { class: 'list' });
   view.replaceChildren(h('div', { class: 'narrow' },
     h('h1', {}, 'Sensei'),
     h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Curriculum'), h('a', { href: '#/conversion' }, 'Conversion report')), course),
@@ -63,10 +63,15 @@ async function home() {
       h('div', { class: 'grid' }, h('label', {}, 'Lesson length', length), h('label', {}, 'Board', board)),
       h('label', { class: 'check' }, review, 'Let me review the plan before the lesson is written'),
       note, h('div', { class: 'row' }, go, h('a', { href: '#/models' }, 'Choose which model runs each step'))),
-    h('div', { class: 'card' }, h('h2', {}, 'Papers and topics'), others)));
+    h('div', { class: 'card' }, h('h2', {}, 'Papers and topics'), others),
+    h('div', { class: 'card' }, h('h2', {}, 'Audio lessons'), h('div', { class: 'muted' }, 'Recorded lessons synced from Google Drive.'), listen)));
   async function refresh() {
     const rows = await api('/lessons');
-    const cur = rows.filter((r) => r.kind === 'curriculum'), rest = rows.filter((r) => r.kind !== 'curriculum');
+    const cur = rows.filter((r) => r.kind === 'curriculum'), rest = rows.filter((r) => r.kind !== 'curriculum' && r.kind !== 'audio');
+    const heard = rows.filter((r) => r.kind === 'audio').sort((a, b) => a.track.localeCompare(b.track) || a.title.localeCompare(b.title, undefined, { numeric: true }));
+    listen.replaceChildren(...(heard.length ? [...new Set(heard.map((r) => r.track))].flatMap((t) => [h('div', { class: 'eyebrow track' }, t || 'Other'),
+      ...heard.filter((r) => r.track === t).map((r) => h('div', { class: 'item' }, h('a', { class: 'grow', href: '#/lesson/' + r.id }, r.title)))])
+      : [h('div', { class: 'muted' }, 'None synced yet. Run scripts/sync-drive-lessons.sh on the computer that runs Sensei.')]));
     const tracks = [...new Set(cur.map((r) => r.track))];
     course.replaceChildren(...(cur.length ? tracks.flatMap((t) => [h('div', { class: 'eyebrow track' }, t || 'Other'),
       ...cur.filter((r) => r.track === t).map((r) => h('div', { class: 'item' },
@@ -87,6 +92,7 @@ async function home() {
 async function lesson(id, sub) {
   let L;
   try { L = await api('/lessons/' + id); } catch (e) { view.replaceChildren(h('div', { class: 'narrow' }, msg(e.message))); return; }
+  if (L.kind === 'audio') return audioLesson(L);
   L.ref = L.kind === 'curriculum' ? 'n' + L.number : L.id;
   if (sub === 'report' && L.status === 'ready') return report(L);
   if (sub === 'read' && L.doc) return reading(L);
@@ -107,6 +113,25 @@ async function lesson(id, sub) {
     h('div', { class: 'muted' }, 'You can leave this page. Generation continues on the server and resumes after a restart.'), readLink);
   const timer = setTimeout(route, 2500);
   cleanup = () => clearTimeout(timer);
+}
+
+// ------------------------------------------------------------------ audio lesson (synced from Drive)
+function audioLesson(L) {
+  const base = '/api/lessons/' + L.id + '/drive/';
+  const note = h('div');
+  const audio = h('audio', { controls: true, preload: 'metadata', src: base + 'audio', class: 'recording',
+    onerror: () => note.replaceChildren(msg('This recording could not be played. It is an Opus file, which older browsers do not support.')) });
+  const speed = h('select', { 'aria-label': 'Playback speed', onchange: () => { audio.playbackRate = Number(speed.value); } },
+    [0.75, 1, 1.25, 1.5, 2].map((v) => h('option', { value: v, selected: v === 1 }, v + '×')));
+  // The page is shown in a frame with no permissions: it cannot run scripts or reach the app.
+  const page = h('iframe', { class: 'drivepage', title: 'Lesson page', src: base + 'page' });
+  page.setAttribute('sandbox', '');
+  view.replaceChildren(h('div', { class: 'narrow' },
+    h('div', { class: 'row' }, h('h1', { class: 'grow' }, L.title), h('a', { href: '#/' }, 'Library')),
+    L.doc.track ? h('div', { class: 'muted' }, L.doc.track) : null,
+    h('div', { class: 'card' }, h('div', { class: 'row' }, audio, speed), note), page));
+  cleanup = () => { audio.pause(); audio.removeAttribute('src'); };
+  window.scrollTo(0, 0);
 }
 
 // ------------------------------------------------------------------ reading view

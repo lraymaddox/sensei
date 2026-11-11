@@ -16,6 +16,8 @@ services:
       - lesson-data:/data
       # Learning records are also written here as markdown, so the repo keeps them.
       - ./learning-records:/srv/learning-records
+      # Audio lessons copied from Google Drive by scripts/sync-drive-lessons.sh.
+      - ./drive-lessons:/srv/drive-lessons:ro
     networks: [default, sandbox]
     depends_on:
       db:

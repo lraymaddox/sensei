@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, convert, curriculum, db, evals, learner, lessondoc, providers, sandbox
+from . import agents, convert, curriculum, db, drive, evals, learner, lessondoc, providers, sandbox
 
 STATIC = Path(__file__).parent / "static"
 
@@ -20,6 +20,7 @@ STATIC = Path(__file__).parent / "static"
 async def lifespan(app):
     await db.init()
     await curriculum.load()
+    await drive.load()
     # Resume anything that was mid-generation when the app last stopped.
     for row in await db.q("SELECT id FROM lessons WHERE status IN ('queued','running')"):
         agents.start(row["id"])
@@ -233,6 +234,8 @@ async def delete_lesson(lesson_id: str):
     row = await _lesson(lesson_id)
     if row["kind"] == "curriculum":
         raise HTTPException(409, "Curriculum lessons come from the curriculum folder and cannot be deleted here.")
+    if row["kind"] == "audio":
+        raise HTTPException(409, "Audio lessons come from the synced Drive folder and cannot be deleted here.")
     await db.q("DELETE FROM lessons WHERE id=%s", row["id"])
     folder = agents.DATA / "audio" / str(row["id"])
     if folder.is_dir():
@@ -251,6 +254,25 @@ async def audio(lesson_id: str, name: str):
     if not path.is_file():
         raise HTTPException(404, "Audio file is missing.")
     return FileResponse(path, media_type="audio/wav" if name.endswith("wav") else "audio/mpeg")
+
+
+# The page is someone's hand-written HTML, so the browser is told to treat it as an inert document.
+PAGE_HEADERS = {"Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+                "X-Content-Type-Options": "nosniff"}
+
+
+@app.get("/api/lessons/{lesson_id}/drive/{part}")
+async def drive_file(lesson_id: str, part: str):
+    """The page or the recording of an audio lesson synced from Drive."""
+    row = await _lesson(lesson_id)
+    if row["kind"] != "audio" or part not in ("page", "audio"):
+        raise HTTPException(404)
+    path = drive.file_in(drive.DIR, row["doc"][part])
+    if not path:
+        raise HTTPException(404, "This lesson's file is missing from the synced Drive folder.")
+    if part == "page":
+        return FileResponse(path, media_type="text/html", headers=PAGE_HEADERS)
+    return FileResponse(path, media_type="audio/ogg")
 
 
 @app.get("/api/lessons/{lesson_id}/report")

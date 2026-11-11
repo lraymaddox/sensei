@@ -30,6 +30,13 @@ Keys can also go in a `.env` file (see `.env.example`). Data lives in two
 Docker volumes, `lesson-db` and `lesson-data`. Learning records are also
 written to `learning-records/`.
 
+**Audio lessons from Google Drive.** Recorded lessons kept in the Drive folder
+`Audio Learning Lessons` (a page and an `.opus` recording per lesson) appear
+in the library under **Audio lessons**. Run `scripts/sync-drive-lessons.sh` on
+the computer that runs Sensei to copy them into `drive-lessons/` and reload
+the app. It needs Google Drive for Desktop; the folder is about 1.5 GB and is
+not committed.
+
 ## Layout
 
 | Path | What |
@@ -43,6 +50,7 @@ written to `learning-records/`.
 | `app/convert.py`, `app/curriculum.py` | HTML to lesson conversion and its checks |
 | `app/sandbox.py`, `sandbox/` | Client and container that run lesson code |
 | `app/learner.py` | Learner profile and learning records |
+| `app/drive.py`, `scripts/sync-drive-lessons.sh` | Audio lessons synced from Google Drive |
 | `app/board.py` | Board geometry, cue timeline, sync checks |
 | `app/providers.py`, `app/mock.py` | Model and voice providers; the no-key demo provider |
 | `app/static/` | Library, reading view, player, reports, model settings |
