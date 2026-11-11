@@ -13,7 +13,8 @@ and a narrated one, with a board that draws in step with the audio.
 docker compose up --build
 ```
 
-Open http://localhost:8080. The first build downloads PyTorch for the code
+Open http://localhost:3100, or `http://<this-machine-ip>:3100` from another
+device on the same network (`SENSEI_PORT=xxxx` changes the port). The first build downloads PyTorch for the code
 sandbox and takes a while; `SANDBOX_WITH_TORCH=0 docker compose up --build`
 skips it.
 

@@ -116,7 +116,7 @@ confirmed.
 | Restarting the app mid-generation resumes from the last finished step | Yes, no repeated provider calls |
 | A provider error is retried and reported, not swallowed | Yes |
 | Swapping the provider on any single component still passes gates 1 to 4 | Each component tried with a second provider |
-| `docker compose up` on a clean machine reaches a working app on port 8080 | Yes |
+| `docker compose up` on a clean machine reaches a working app on port 3100 | Yes |
 
 ## Reported, not gated
 

@@ -2,7 +2,9 @@ services:
   app:
     build: .
     ports:
-      - "8080:8000"
+      # Published on every interface, so other devices on the LAN can reach it.
+      # 8000 (Honcho) and 8080 (token dashboard) are already used on this machine.
+      - "${SENSEI_PORT:-3100}:8000"
     environment:
       DATABASE_URL: postgresql://lesson:lesson@db:5432/lesson
       DATA_DIR: /data

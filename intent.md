@@ -86,7 +86,7 @@ for all 34 up front.
 - The board is vector strokes from a text model; sync is pinned to word
   timestamps.
 - Runs with `docker compose up`: the app, the official Postgres image, and a
-  sandbox container for code. Published on port 8080.
+  sandbox container for code. Published on port 3100.
 - API keys stay on the server.
 - Time and cost are reported, not capped.
 - Work lands on `feature/*` branches per `RELEASING.md`.
